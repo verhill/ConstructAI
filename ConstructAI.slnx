@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="constructai.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+</Solution>
