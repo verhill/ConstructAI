@@ -1,6 +1,11 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
+import type { FloorPlanSpec } from "../domain/floorplan/floorPlanSpec";
+
+import FloorPlanPrompt from "../components/floorplan/floorPlanPrompt";
+import FloorPlanViewer from "../components/floorplan/floorPlanViewer";
+
 type PresetKey = "modern" | "scandi" | "minimal" | "classic";
 
 const PRESETS: Record<PresetKey, { label: string }> = {
@@ -13,14 +18,14 @@ const PRESETS: Record<PresetKey, { label: string }> = {
 type ImageSize = "1024x1024" | "1536x1024" | "1024x1536";
 
 function buildPromptPreview(userPrompt: string, preset: PresetKey) {
-  // Bara för "debug preview" i UI – backend bygger sin egen finalPrompt
-  const presetText = preset === "modern"
-    ? "Modern villa, clean lines, large windows, contemporary materials."
-    : preset === "scandi"
-      ? "Scandinavian modern, light facade, natural wood accents, minimal detailing."
-      : preset === "minimal"
-        ? "Minimalist architecture, simple volumes, restrained palette, sharp geometry."
-        : "Classic villa proportions, balanced facade, traditional details, warm materials.";
+  const presetText =
+    preset === "modern"
+      ? "Modern villa, clean lines, large windows, contemporary materials."
+      : preset === "scandi"
+        ? "Scandinavian modern, light facade, natural wood accents, minimal detailing."
+        : preset === "minimal"
+          ? "Minimalist architecture, simple volumes, restrained palette, sharp geometry."
+          : "Classic villa proportions, balanced facade, traditional details, warm materials.";
 
   return [
     "Create a high-quality exterior concept render of a single-family house.",
@@ -34,8 +39,18 @@ function buildPromptPreview(userPrompt: string, preset: PresetKey) {
 }
 
 type GenerateConceptResponse = {
-  imageDataUrl: string;
-  finalPrompt: string;
+  conceptId: string;
+  conceptPublicId: number;
+  imageUrl: string;
+  imagePublicId?: string;
+  prompt: string;
+};
+
+type GenerateFloorPlanResponse = {
+  conceptPublicId: number;
+  floorPlanPublicId: number;
+  floorPlanId: string;
+  spec: FloorPlanSpec;
 };
 
 export default function ConceptPage() {
@@ -43,10 +58,22 @@ export default function ConceptPage() {
   const [prompt, setPrompt] = useState("");
   const [size, setSize] = useState<ImageSize>("1024x1024");
 
-  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  // Concept state (use publicId as the conceptRef in URLs)
+  const [conceptRef, setConceptRef] = useState<number | null>(null);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [serverPrompt, setServerPrompt] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Plan-state
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [floorPlan, setFloorPlan] = useState<FloorPlanSpec | null>(null);
+
+  // Viewer state (FloorPlanViewer expects index; we keep index directly)
+  const [activeFloorIndex, setActiveFloorIndex] = useState<number>(0);
+  const [selectedRoomId, setSelectedRoomId] = useState<string | undefined>(undefined);
 
   const debugPrompt = useMemo(() => buildPromptPreview(prompt, preset), [prompt, preset]);
 
@@ -54,12 +81,20 @@ export default function ConceptPage() {
     try {
       setLoading(true);
       setError(null);
-      setImageDataUrl(null);
+
+      // Reset
+      setConceptRef(null);
+      setImageUrl(null);
       setServerPrompt(null);
+
+      setFloorPlan(null);
+      setPlanError(null);
+      setSelectedRoomId(undefined);
+      setActiveFloorIndex(0);
 
       const res = await fetch("http://localhost:5162/api/design/concept-image", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           userPrompt: prompt,
           preset,
@@ -67,17 +102,53 @@ export default function ConceptPage() {
         }),
       });
 
-      const text = await res.text();
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`);
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`HTTP ${res.status}: ${text}`);
+      }
 
-      const json = JSON.parse(text) as GenerateConceptResponse;
+      const json = (await res.json()) as GenerateConceptResponse;
 
-      setImageDataUrl(json.imageDataUrl);
-      setServerPrompt(json.finalPrompt);
+      setConceptRef(json.conceptPublicId);
+      setImageUrl(json.imageUrl);
+      setServerPrompt(json.prompt);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function generateFloorPlan(args: { userPrompt: string; floors: number | null; targetAreaM2: number | null }) {
+    try {
+      setPlanLoading(true);
+      setPlanError(null);
+      setSelectedRoomId(undefined);
+      setActiveFloorIndex(0);
+
+      if (!conceptRef) throw new Error("Saknar conceptPublicId. Generera en bild först.");
+
+      const res = await fetch(`http://localhost:5162/api/design/${conceptRef}/floorplan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          userPrompt: args.userPrompt?.trim() || null,
+          floors: args.floors ?? null,
+          targetAreaM2: args.targetAreaM2 ?? null,
+        }),
+      });
+
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`HTTP ${res.status}: ${text}`);
+      }
+
+      const data = (await res.json()) as GenerateFloorPlanResponse;
+      setFloorPlan(data.spec);
+    } catch (e) {
+      setPlanError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPlanLoading(false);
     }
   }
 
@@ -189,25 +260,27 @@ export default function ConceptPage() {
                   </div>
                   <div>
                     <div className="text-xs font-semibold text-slate-400">Server finalPrompt</div>
-                    <pre className="mt-1 whitespace-pre-wrap text-xs text-slate-300">
-                      {serverPrompt ?? "—"}
-                    </pre>
+                    <pre className="mt-1 whitespace-pre-wrap text-xs text-slate-300">{serverPrompt ?? "—"}</pre>
                   </div>
                 </div>
               </details>
+
+              <div className="text-xs text-slate-500">
+                conceptPublicId: <span className="text-slate-300">{conceptRef ?? "—"}</span>
+              </div>
             </div>
           </section>
 
-          {/* Preview */}
+          {/* Preview + Floor plan */}
           <section className="rounded-3xl border border-white/10 bg-white/5 p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-white">Förhandsvisning</h2>
-              <span className="text-xs text-slate-400">Konceptbild</span>
+              <span className="text-xs text-slate-400">Konceptbild + planlösning</span>
             </div>
 
             <div className="mt-4 overflow-hidden rounded-2xl border border-white/10 bg-slate-950/40">
-              {!imageDataUrl && (
-                <div className="grid h-[420px] place-items-center p-6 text-center">
+              {!imageUrl && (
+                <div className="grid h-[280px] place-items-center p-6 text-center">
                   <div>
                     <div className="text-sm font-semibold text-slate-200">Ingen bild ännu</div>
                     <div className="mt-1 text-xs text-slate-400">
@@ -217,12 +290,83 @@ export default function ConceptPage() {
                 </div>
               )}
 
-              {imageDataUrl && <img src={imageDataUrl} alt="Huskoncept" className="w-full" />}
+              {imageUrl && <img src={imageUrl} alt="Huskoncept" className="w-full" />}
             </div>
 
-            <div className="mt-4 text-xs text-slate-400">
-              Nästa steg: tolka bilden → HouseSpec → deterministisk 3D.
+            {/* Planlösningspanel */}
+            <div className="mt-6 rounded-2xl border border-white/10 bg-slate-950/30 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-white">Planlösning</div>
+                  <div className="text-xs text-slate-400">Generera planlösning efter att bilden är skapad.</div>
+                </div>
+              </div>
+
+              <div className="mt-3">
+                <FloorPlanPrompt
+                  disabled={!conceptRef}
+                  loading={planLoading}
+                  error={planError}
+                  onGenerate={(args) => generateFloorPlan(args)}
+                />
+              </div>
+
+              <div className="mt-4">
+                <FloorPlanViewer
+                  spec={floorPlan}
+                  activeFloorIndex={activeFloorIndex}
+                  onActiveFloorIndexChange={(idx) => {
+                    setActiveFloorIndex(idx);
+                    setSelectedRoomId(undefined);
+                  }}
+                  selectedRoomId={selectedRoomId}
+                  onSelectRoomId={(id) => setSelectedRoomId(id)}
+                  heightPx={320}
+                />
+              </div>
+
+              {/* Room info */}
+              {floorPlan && (
+                <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <div className="text-xs font-semibold text-slate-400">Rumsinfo</div>
+                  {!selectedRoomId ? (
+                    <div className="mt-1 text-sm text-slate-300">
+                      Klicka på ett rum i planlösningen för att se detaljer.
+                    </div>
+                  ) : (
+                    (() => {
+                      const lvl = floorPlan.levels?.[activeFloorIndex];
+                      const room = lvl?.rooms?.find((r: any) => r.id === selectedRoomId);
+                      if (!room) {
+                        return (
+                          <div className="mt-1 text-sm text-slate-300">
+                            Välj ett rum i planlösningen.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="mt-2 grid gap-1 text-sm text-slate-200">
+                          <div>
+                            <span className="text-slate-400">Rum:</span>{" "}
+                            <span className="font-semibold">{room.label}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400">Yta:</span>{" "}
+                            <span className="font-semibold">{Number(room.areaM2 ?? 0).toFixed(1)} m²</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400">Typ:</span>{" "}
+                            <span className="font-semibold">{room.type}</span>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
+              )}
             </div>
+
+            <div className="mt-4 text-xs text-slate-400">Nästa steg: tolka bilden → HouseSpec → deterministisk 3D.</div>
           </section>
         </div>
       </main>

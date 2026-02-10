@@ -1,8 +1,14 @@
 ﻿using ConstructAI.Api.Models;
+using ConstructAI.Api.Models.FloorPlan;
+using ConstructAI.Api.Services;
 using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.Models.FloorPlan;
 using ConstructAI.Application.Prompt;
-using Microsoft.AspNetCore.Http;
+using ConstructAI.Infrastructure.Persistence;
+using ConstructAI.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace ConstructAI.Api.Controllers;
 
@@ -12,11 +18,22 @@ public class DesignController : ControllerBase
 {
     private readonly PromptBuilder _promptBuilder;
     private readonly IImageGenerationService _imageService;
+    private readonly ConstructAIDbContext _db;
+    private readonly IImageStore _imageStore;
+    private readonly IFloorPlanGenerationService _floorPlanService;
 
-    public DesignController(PromptBuilder promptBuilder, IImageGenerationService imageService)
+    public DesignController(
+        PromptBuilder promptBuilder,
+        IImageGenerationService imageService,
+        ConstructAIDbContext db,
+        IImageStore imageStore,
+        IFloorPlanGenerationService floorPlanService)
     {
         _promptBuilder = promptBuilder;
         _imageService = imageService;
+        _db = db;
+        _imageStore = imageStore;
+        _floorPlanService = floorPlanService;
     }
 
     [HttpPost("concept-image")]
@@ -35,6 +52,117 @@ public class DesignController : ControllerBase
         var finalPrompt = _promptBuilder.BuildConceptPrompt(request.UserPrompt, preset);
         var imageDataUrl = await _imageService.GenerateConceptImageAsync(finalPrompt, size, ct);
 
-        return Ok(new GenerateConceptImageResponse(imageDataUrl, finalPrompt));
+        var conceptId = Guid.NewGuid();
+        var seed = StableSeed(conceptId.ToString("N"));
+
+        var (secureUrl, publicId) = await _imageStore.UploadDataUrlAsync(
+            imageDataUrl,
+            folder: "constructai/concepts",
+            ct);
+
+        var concept = new ConceptEntity
+        {
+            Id = conceptId,
+            Prompt = finalPrompt,
+            Preset = preset,
+            Seed = seed,
+            ImageUrl = secureUrl,
+            ImagePublicId = publicId,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        _db.Concepts.Add(concept);
+        await _db.SaveChangesAsync(ct);
+
+        // Returnera metadata (inkl publicId)
+        var response = new
+        {
+            conceptId = concept.Id.ToString("n"),
+            conceptPublicId = concept.PublicId,
+            imageUrl = secureUrl,
+            imagePublicId = concept.ImagePublicId,
+            prompt = finalPrompt
+        };
+
+        return Ok(response);
+    }
+
+    [HttpPost("{conceptRef}/floorplan")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(FloorPlanSpecDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GenerateFloorPlan(
+        string conceptRef,
+        [FromBody] GenerateFloorPlanRequest request,
+        CancellationToken ct)
+    {
+        var concept = await ResolveConceptAsync(conceptRef, ct);
+        if (concept is null)
+            return NotFound(new { error = $"Unknown conceptRef: {conceptRef}" });
+
+        if (string.IsNullOrWhiteSpace(concept.ImageUrl))
+            return BadRequest(new { error = "Concept saknar ImageUrl och kan därför inte generera planlösning." });
+
+        // ✅ AI genererar planlösning utifrån bilden + user input
+        var dto = await _floorPlanService.GenerateFromImageAsync(
+            imageUrl: concept.ImageUrl,
+            conceptPublicId: concept.PublicId,
+            seed: concept.Seed,
+            userPrompt: request.UserPrompt,
+            floors: request.Floors,
+            targetAreaM2: request.TargetAreaM2,
+            ct: ct);
+
+        var planJson = JsonSerializer.Serialize(dto, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = false
+        });
+
+        var floorPlan = new FloorPlanEntity
+        {
+            Id = Guid.NewGuid(),
+            ConceptId = concept.Id,
+            PlanJson = planJson,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        _db.FloorPlans.Add(floorPlan);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new
+        {
+            conceptPublicId = concept.PublicId,
+            floorPlanPublicId = floorPlan.PublicId,
+            floorPlanId = floorPlan.Id.ToString("n"),
+            spec = dto
+        });
+    }
+
+    private async Task<ConceptEntity?> ResolveConceptAsync(string conceptRef, CancellationToken ct)
+    {
+        // 1) Om det är en siffra: tolka som PublicId
+        if (long.TryParse(conceptRef, out var publicId))
+        {
+            return await _db.Concepts.FirstOrDefaultAsync(x => x.PublicId == publicId, ct);
+        }
+
+        // 2) Annars: tolka som Guid (acceptera både "N" och "D")
+        if (!Guid.TryParse(conceptRef, out var guid))
+            return null;
+
+        return await _db.Concepts.FirstOrDefaultAsync(x => x.Id == guid, ct);
+    }
+
+    private static int StableSeed(string input)
+    {
+        unchecked
+        {
+            int h = 17;
+            foreach (var ch in input)
+                h = h * 31 + ch;
+            return h == 0 ? 1337 : h;
+        }
     }
 }

@@ -1,6 +1,7 @@
 ﻿namespace ConstructAI.Api.Models;
 
-public record GenerateConceptImageResponse(
+public sealed record GenerateConceptImageResponse(
+    string ConceptId,
     string ImageDataUrl,
     string FinalPrompt
 );

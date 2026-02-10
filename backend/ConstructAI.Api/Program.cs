@@ -1,11 +1,24 @@
+using ConstructAI.Api.Services;
+using ConstructAI.Api.Storage;
 using ConstructAI.Application.Interfaces;
 using ConstructAI.Application.Prompt;
+using ConstructAI.Infrastructure;                 // NEW
 using ConstructAI.Infrastructure.OpenAI;
+using ConstructAI.Infrastructure.OpenAI.FloorPlan;
+using ConstructAI.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using System;
+
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Controllers
-builder.Services.AddControllers();
+builder.Services
+  .AddControllers()
+  .AddJsonOptions(o =>
+  {
+      o.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
+  });
 
 // Swagger / OpenAPI
 builder.Services.AddEndpointsApiExplorer();
@@ -32,6 +45,19 @@ builder.Services.AddHttpClient("OpenAI", client =>
 // DI
 builder.Services.AddSingleton<PromptBuilder>();
 builder.Services.AddScoped<IImageGenerationService, OpenAiImageService>();
+builder.Services.AddSingleton<IConceptStore, InMemoryConceptStore>();
+
+// NEW: Infrastructure (DbContext, PostgreSQL, osv)
+builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddDbContext<ConstructAIDbContext>(options =>
+{
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default"));
+});
+
+builder.Services.AddSingleton<IImageStore, CloudinaryImageStore>();
+builder.Services.AddHttpClient<IFloorPlanGenerationService, OpenAIFloorPlanGenerationService>();
+
+
 
 var app = builder.Build();
 
