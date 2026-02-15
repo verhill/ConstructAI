@@ -37,7 +37,7 @@ public sealed class OpenAIFloorPlanGenerationService : IFloorPlanGenerationServi
         var effectiveFloors = floors is null or <= 0 ? 2 : floors.Value;
         var user = BuildUserInstruction(conceptPublicId, seed, userPrompt, effectiveFloors, targetAreaM2);
 
-        var payload = new
+        var         payload = new
         {
             model = _model,
             response_format = new { type = "json_object" },
@@ -71,7 +71,10 @@ public sealed class OpenAIFloorPlanGenerationService : IFloorPlanGenerationServi
         if (TryParseSpec(raw, out spec))
         {
             if (ValidateAndNormalizeSpec(spec!, out errors))
+            {
+                NormalizeOrientationByEntryDoor(spec!);
                 return spec!;
+            }
         }
 
         // Repair-retry with concrete error list
@@ -107,26 +110,41 @@ public sealed class OpenAIFloorPlanGenerationService : IFloorPlanGenerationServi
         FloorPlanSpecDto? spec2 = null;
         var errors2 = new List<string>();
 
-        if (TryParseSpec(repaired, out spec2))
+        if (TryParseSpec(repaired, out spec2) && ValidateAndNormalizeSpec(spec2!, out errors2))
         {
+            NormalizeOrientationByEntryDoor(spec2!);
             Console.WriteLine("Parsed OK. Levels=" + spec2!.Levels.Count);
             Console.WriteLine("Level0 rooms=" + spec2!.Levels[0].Rooms.Count);
+            return spec2!;
+        }
+
+        // Last-resort autocorrect if AI output is close but fails strict geometry checks.
+        var candidate = spec2 ?? spec;
+        if (candidate is not null)
+        {
+            var clone = DeepClone(candidate);
+            if (clone is not null
+                && TryAutoFixSpec(clone)
+                && ValidateAndNormalizeSpec(clone, out var errors3))
+            {
+                NormalizeOrientationByEntryDoor(clone);
+                Console.WriteLine("Parsed OK after auto-fix. Levels=" + clone.Levels.Count);
+                Console.WriteLine("Level0 rooms=" + clone.Levels[0].Rooms.Count);
+                return clone;
+            }
+
+            if (clone is not null)
+            {
+                Console.WriteLine("Auto-fix failed.");
+            }
         }
         else
         {
             Console.WriteLine("Parsed FAILED.");
         }
 
-        if (TryParseSpec(repaired, out spec2))
-        {
-            if (ValidateAndNormalizeSpec(spec2!, out errors2))
-                return spec2!;
-        }
-
-        var issues2 = errors2.Count > 0 ? string.Join("\n- ", errors2) : "(parse failed)";
-        throw new InvalidOperationException(
-            "Kunde inte generera en giltig FloorPlanSpecDto (även efter repair).\n\n" +
-            "Sista valideringsfel:\n- " + issues2);
+        var allErrors = errors2.Count > 0 ? string.Join("; ", errors2) : "parse failed";
+        throw new InvalidOperationException($"Kunde inte generera en giltig FloorPlanSpecDto (även efter repair): {allErrors}");
     }
 
     private async Task<string> CallOpenAIAsync(object payload, CancellationToken ct)
@@ -214,6 +232,24 @@ public sealed class OpenAIFloorPlanGenerationService : IFloorPlanGenerationServi
         return s;
     }
 
+    private static FloorPlanSpecDto? DeepClone(FloorPlanSpecDto spec)
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(spec);
+            return JsonSerializer.Deserialize<FloorPlanSpecDto>(
+                json,
+                new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     // ---------------------------
     // 🔒 Stronger prompting
     // ---------------------------
@@ -249,12 +285,16 @@ CRITICAL OUTPUT RULES:
 
 GEOMETRY RULES (MUST FOLLOW):
 - Coordinates are meters: x in [0..widthM], y in [0..depthM].
+- Footprint MUST follow the house silhouette from the image (can be L/U/T-shaped). Do NOT force a perfect rectangle if the image shows an offset wing. Use multiple exterior wall segments to outline the actual shape.
+- widthM/depthM should bound the entire footprint (overall bounding box), but exterior walls must trace the real outline (including courtyards/offsets) and leave voids empty.
+- Proportions MUST match the image: preserve the relative wing lengths/depths and notch position. Do not center the notch by default; keep it where the image indicates.
+- Keep the footprint anisotropy from the image (overall width vs depth ratio). Do not force a near-square plan if the house massing is clearly elongated.
 - Rooms MUST be axis-aligned rectangles for MVP stability: polygon has exactly 4 points.
-- All rooms must be fully inside the footprint. No negative coordinates.
+- All rooms must be fully inside the footprint outline. No negative coordinates. Do not place rooms in areas outside the L-shape.
 - Rooms MUST NOT overlap each other (touching edges is allowed).
 
 WALL RULES:
-- Create 4 exterior walls as a rectangle around the footprint, thicknessM ≈ 0.22, isExterior=true.
+- Exterior walls: thicknessM ≈ 0.22, isExterior=true. Use as many segments as needed (4+), aligned to the footprint from the image (allow L-shape/courtyard). Exterior walls MUST be orthogonal/axis-aligned (no diagonal/chamfered cuts) and should trace the silhouette with 90°/180° corners only.
 - Interior walls thicknessM ≈ 0.12, isExterior=false.
 - doors[].wallId and windows[].wallId must reference existing walls in the same level.
 
@@ -288,6 +328,8 @@ HARD REQUIREMENTS (NON-NEGOTIABLE):
 - NEVER output polygons with 5+ points.
 - If the original room is non-rectangular, replace it with the best-fitting rectangle.
 - Ensure all coordinates are within bounds: 0..widthM and 0..depthM.
+- Exterior walls must follow the footprint silhouette from the image (L/U/T shapes allowed). Do not force a simple rectangle; keep courtyards/offsets empty of rooms. Exterior walls MUST be axis-aligned (no diagonals/chamfers) and form 90°/180° corners only.
+- Preserve exterior proportions from the image when repairing: keep relative wing lengths/depths and notch location. Do not ""recenter"" the cutout.
 - Rooms MUST NOT overlap (touching edges is allowed).
 - doors[].wallId and windows[].wallId must reference an existing wall in the same level.
 - The first level MUST have an exterior entry door (door on a wall where isExterior=true).
@@ -314,7 +356,7 @@ AREA RULE:
             var footprint = targetAreaM2.Value / Math.Max(1, floors);
             sb.AppendLine($"Target total area: {targetAreaM2:0.##} m2 (approx).");
             sb.AppendLine($"Target footprint per floor: {footprint:0.##} m2 (approx).");
-            sb.AppendLine("Choose widthM and depthM such that widthM*depthM is close to target footprint, with an aspect ratio between 1.2 and 1.8.");
+            sb.AppendLine("Choose widthM and depthM such that widthM*depthM is close to target footprint, but preserve the image-derived massing ratio (do not force a generic aspect range).");
         }
         else
         {
@@ -331,6 +373,10 @@ AREA RULE:
 - footprint shape (rectangular vs L-shape), approximate aspect ratio
 - which facade likely contains the main entrance
 - which side likely has the largest glazing (place living/kitchen there)
+
+If the image shows an offset wing or courtyard (L/U/T-shape), outline the exterior walls to match that shape and leave the void empty (no rooms/walls across it).
+Use only axis-aligned exterior wall segments (no diagonal cuts/chamfers); corners should be 90°/180°.
+Preserve relative proportions from the image: wing lengths/depths and notch position must visually match the exterior massing.
 
 Use the user preferences ONLY to decide:
 - number of bedrooms and bathrooms per level
@@ -374,11 +420,41 @@ Use the user preferences ONLY to decide:
 
         foreach (var lvl in spec.Levels)
         {
+            List<Pt>? exteriorFootprint = null;
+
             if (lvl.WidthM <= 0 || lvl.DepthM <= 0)
                 errors.Add($"Level {lvl.Level}: invalid widthM/depthM.");
 
             if (lvl.Walls is null || lvl.Walls.Count < 4)
                 errors.Add($"Level {lvl.Level}: expected at least 4 walls.");
+            else
+            {
+                foreach (var w in lvl.Walls)
+                {
+                    if (w.A is null || w.B is null)
+                    {
+                        errors.Add($"Level {lvl.Level}: wall {w.Id} has missing endpoints.");
+                        continue;
+                    }
+
+                    if (!IsWithinBounds(w.A, lvl.WidthM, lvl.DepthM) || !IsWithinBounds(w.B, lvl.WidthM, lvl.DepthM))
+                        errors.Add($"Level {lvl.Level}: wall {w.Id} out of bounds.");
+
+                    if (w.IsExterior && !IsAxisAligned(w.A, w.B))
+                        errors.Add($"Level {lvl.Level}: exterior wall {w.Id} is diagonal. Only axis-aligned walls are allowed.");
+                }
+
+                var exteriorWalls = lvl.Walls.Where(w => w.IsExterior).ToList();
+                if (exteriorWalls.Count < 4)
+                {
+                    errors.Add($"Level {lvl.Level}: expected at least 4 exterior walls.");
+                }
+                else if (!TryBuildExteriorPolygon(exteriorWalls, out exteriorFootprint, out var footprintError))
+                {
+                    exteriorFootprint = null;
+                    errors.Add($"Level {lvl.Level}: invalid exterior footprint: {footprintError}");
+                }
+            }
 
             if (lvl.Rooms is null || lvl.Rooms.Count == 0)
                 errors.Add($"Level {lvl.Level}: no rooms.");
@@ -439,6 +515,9 @@ Use the user preferences ONLY to decide:
                     if (rectArea <= 0.5)
                         errors.Add($"Level {lvl.Level}: room {r.Id} area too small ({rectArea:0.##}m2).");
 
+                    if (exteriorFootprint is not null && !IsRoomInsideFootprint(minX, minY, maxX, maxY, exteriorFootprint))
+                        errors.Add($"Level {lvl.Level}: room {r.Id} is outside exterior footprint.");
+
                     // Normalize: areaM2 = rectangle area (så du slipper fail på AI:s area)
                     r.AreaM2 = rectArea;
 
@@ -481,5 +560,474 @@ Use the user preferences ONLY to decide:
         var xOverlap = a.minX < b.maxX && a.maxX > b.minX;
         var yOverlap = a.minY < b.maxY && a.maxY > b.minY;
         return xOverlap && yOverlap;
+    }
+
+    private readonly record struct Pt(double X, double Y);
+
+    private static bool IsWithinBounds(Vec2Dto p, double widthM, double depthM)
+        => p.XM >= -1e-6 && p.YM >= -1e-6 && p.XM <= widthM + 1e-6 && p.YM <= depthM + 1e-6;
+
+    private static bool IsAxisAligned(Vec2Dto a, Vec2Dto b)
+        => Math.Abs(a.XM - b.XM) <= 1e-3 || Math.Abs(a.YM - b.YM) <= 1e-3;
+
+    private static bool TryBuildExteriorPolygon(
+        List<WallSegmentDto> exteriorWalls,
+        out List<Pt> polygon,
+        out string error)
+    {
+        polygon = new List<Pt>();
+        error = string.Empty;
+
+        var pointsByKey = new Dictionary<string, Pt>(StringComparer.Ordinal);
+        var adjacency = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var edgeSet = new HashSet<string>(StringComparer.Ordinal);
+
+        static string Key(double x, double y) => $"{Math.Round(x, 3):0.###}|{Math.Round(y, 3):0.###}";
+        static string EdgeKey(string a, string b)
+            => string.CompareOrdinal(a, b) <= 0 ? $"{a}>{b}" : $"{b}>{a}";
+
+        foreach (var w in exteriorWalls)
+        {
+            var ka = Key(w.A.XM, w.A.YM);
+            var kb = Key(w.B.XM, w.B.YM);
+
+            if (ka == kb)
+                continue;
+
+            if (!pointsByKey.ContainsKey(ka))
+                pointsByKey[ka] = new Pt(Math.Round(w.A.XM, 3), Math.Round(w.A.YM, 3));
+            if (!pointsByKey.ContainsKey(kb))
+                pointsByKey[kb] = new Pt(Math.Round(w.B.XM, 3), Math.Round(w.B.YM, 3));
+
+            var ek = EdgeKey(ka, kb);
+            if (!edgeSet.Add(ek))
+                continue;
+
+            AddUndirectedEdge(adjacency, ka, kb);
+        }
+
+        if (adjacency.Count < 4)
+        {
+            error = "too few footprint vertices.";
+            return false;
+        }
+
+        // Remove hanging branch stubs (common in AI output where a T-junction appears).
+        PruneLeafVertices(adjacency);
+
+        if (adjacency.Count < 4)
+        {
+            error = "exterior walls collapsed after pruning branches.";
+            return false;
+        }
+
+        if (!TryFindLargestCycle(adjacency, pointsByKey, out var cycleKeys))
+        {
+            error = "could not find a closed exterior loop.";
+            return false;
+        }
+
+        polygon = cycleKeys.Select(k => pointsByKey[k]).ToList();
+        polygon = SimplifyCollinearPolygon(polygon);
+
+        if (polygon.Count < 4)
+        {
+            error = "footprint polygon has fewer than 4 corners.";
+            return false;
+        }
+
+        var area2 = SignedArea2(polygon);
+        if (Math.Abs(area2) <= 1e-6)
+        {
+            error = "footprint polygon area is zero.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void AddUndirectedEdge(
+        Dictionary<string, HashSet<string>> adjacency,
+        string a,
+        string b)
+    {
+        if (!adjacency.TryGetValue(a, out var na))
+        {
+            na = new HashSet<string>(StringComparer.Ordinal);
+            adjacency[a] = na;
+        }
+
+        if (!adjacency.TryGetValue(b, out var nb))
+        {
+            nb = new HashSet<string>(StringComparer.Ordinal);
+            adjacency[b] = nb;
+        }
+
+        na.Add(b);
+        nb.Add(a);
+    }
+
+    private static void PruneLeafVertices(Dictionary<string, HashSet<string>> adjacency)
+    {
+        var q = new Queue<string>(adjacency.Where(kv => kv.Value.Count <= 1).Select(kv => kv.Key));
+
+        while (q.Count > 0)
+        {
+            var v = q.Dequeue();
+            if (!adjacency.TryGetValue(v, out var ns))
+                continue;
+
+            if (ns.Count > 1)
+                continue;
+
+            foreach (var n in ns.ToList())
+            {
+                if (!adjacency.TryGetValue(n, out var nn))
+                    continue;
+
+                nn.Remove(v);
+                if (nn.Count <= 1)
+                    q.Enqueue(n);
+            }
+
+            adjacency.Remove(v);
+        }
+    }
+
+    private static bool TryFindLargestCycle(
+        Dictionary<string, HashSet<string>> adjacency,
+        Dictionary<string, Pt> pointsByKey,
+        out List<string> cycleKeys)
+    {
+        cycleKeys = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var bestArea = 0.0;
+        List<string>? best = null;
+
+        var maxDepth = Math.Min(64, adjacency.Count + 2);
+
+        foreach (var start in adjacency.Keys.OrderBy(x => x, StringComparer.Ordinal))
+        {
+            var path = new List<string> { start };
+            var visited = new HashSet<string>(StringComparer.Ordinal) { start };
+            Dfs(start, start, null, path, visited);
+        }
+
+        if (best is null)
+            return false;
+
+        cycleKeys = best;
+        return true;
+
+        void Dfs(
+            string start,
+            string current,
+            string? prev,
+            List<string> path,
+            HashSet<string> visited)
+        {
+            if (path.Count > maxDepth)
+                return;
+
+            if (!adjacency.TryGetValue(current, out var neighbors))
+                return;
+
+            foreach (var next in neighbors)
+            {
+                if (next == prev)
+                    continue;
+
+                if (next == start)
+                {
+                    if (path.Count >= 4)
+                    {
+                        var cycle = new List<string>(path);
+                        var canonical = CanonicalCycleKey(cycle);
+                        if (!seen.Add(canonical))
+                            continue;
+
+                        var pts = cycle.Select(k => pointsByKey[k]).ToList();
+                        var area = Math.Abs(SignedArea2(pts));
+                        if (area > bestArea + 1e-6)
+                        {
+                            bestArea = area;
+                            best = cycle;
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (visited.Contains(next))
+                    continue;
+
+                visited.Add(next);
+                path.Add(next);
+                Dfs(start, next, current, path, visited);
+                path.RemoveAt(path.Count - 1);
+                visited.Remove(next);
+            }
+        }
+    }
+
+    private static string CanonicalCycleKey(List<string> cycle)
+    {
+        if (cycle.Count == 0)
+            return string.Empty;
+
+        var forward = MinRotationKey(cycle);
+        var reversed = new List<string>(cycle);
+        reversed.Reverse();
+        var backward = MinRotationKey(reversed);
+
+        return string.CompareOrdinal(forward, backward) <= 0 ? forward : backward;
+    }
+
+    private static string MinRotationKey(List<string> seq)
+    {
+        string? best = null;
+
+        for (var i = 0; i < seq.Count; i++)
+        {
+            var rotated = seq.Skip(i).Concat(seq.Take(i));
+            var key = string.Join(">", rotated);
+            if (best is null || string.CompareOrdinal(key, best) < 0)
+                best = key;
+        }
+
+        return best ?? string.Empty;
+    }
+
+    private static List<Pt> SimplifyCollinearPolygon(List<Pt> polygon)
+    {
+        if (polygon.Count < 4)
+            return polygon;
+
+        var result = new List<Pt>();
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var prev = polygon[(i - 1 + polygon.Count) % polygon.Count];
+            var cur = polygon[i];
+            var next = polygon[(i + 1) % polygon.Count];
+
+            if (IsCollinear(prev, cur, next) && IsPointBetween(prev, cur, next))
+                continue;
+
+            result.Add(cur);
+        }
+
+        return result.Count >= 4 ? result : polygon;
+    }
+
+    private static bool IsCollinear(Pt a, Pt b, Pt c)
+    {
+        var cross = (b.Y - a.Y) * (c.X - b.X) - (b.X - a.X) * (c.Y - b.Y);
+        return Math.Abs(cross) <= 1e-6;
+    }
+
+    private static bool IsPointBetween(Pt a, Pt b, Pt c)
+    {
+        if (Math.Abs(a.X - c.X) <= 1e-6)
+        {
+            if (Math.Abs(b.X - a.X) > 1e-6) return false;
+            var minY = Math.Min(a.Y, c.Y) - 1e-6;
+            var maxY = Math.Max(a.Y, c.Y) + 1e-6;
+            return b.Y >= minY && b.Y <= maxY;
+        }
+
+        if (Math.Abs(a.Y - c.Y) <= 1e-6)
+        {
+            if (Math.Abs(b.Y - a.Y) > 1e-6) return false;
+            var minX = Math.Min(a.X, c.X) - 1e-6;
+            var maxX = Math.Max(a.X, c.X) + 1e-6;
+            return b.X >= minX && b.X <= maxX;
+        }
+
+        return false;
+    }
+
+    private static double SignedArea2(List<Pt> polygon)
+    {
+        var area2 = 0.0;
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            area2 += (a.X * b.Y) - (b.X * a.Y);
+        }
+
+        return area2;
+    }
+
+    private static bool IsRoomInsideFootprint(double minX, double minY, double maxX, double maxY, List<Pt> footprint)
+    {
+        var points = new[]
+        {
+            new Pt(minX, minY),
+            new Pt(maxX, minY),
+            new Pt(maxX, maxY),
+            new Pt(minX, maxY),
+            new Pt((minX + maxX) / 2.0, (minY + maxY) / 2.0)
+        };
+
+        return points.All(p => IsPointInOrOnPolygon(p, footprint));
+    }
+
+    private static bool IsPointInOrOnPolygon(Pt p, List<Pt> polygon)
+    {
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            if (IsPointOnSegment(p, a, b))
+                return true;
+        }
+
+        var inside = false;
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+
+            var intersects = ((a.Y > p.Y) != (b.Y > p.Y)) &&
+                             (p.X < (b.X - a.X) * (p.Y - a.Y) / ((b.Y - a.Y) + 1e-12) + a.X);
+
+            if (intersects)
+                inside = !inside;
+        }
+
+        return inside;
+    }
+
+    private static bool IsPointOnSegment(Pt p, Pt a, Pt b)
+    {
+        var cross = (p.Y - a.Y) * (b.X - a.X) - (p.X - a.X) * (b.Y - a.Y);
+        if (Math.Abs(cross) > 1e-6) return false;
+
+        var dot = (p.X - a.X) * (b.X - a.X) + (p.Y - a.Y) * (b.Y - a.Y);
+        if (dot < -1e-6) return false;
+
+        var lenSq = (b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y);
+        return dot <= lenSq + 1e-6;
+    }
+
+    private static bool TryAutoFixSpec(FloorPlanSpecDto spec)
+    {
+        if (spec.Levels is null || spec.Levels.Count == 0) return false;
+
+        foreach (var lvl in spec.Levels)
+        {
+            if (lvl.Rooms is null || lvl.Rooms.Count == 0 || lvl.Walls is null || lvl.Walls.Count == 0)
+                continue;
+
+            var exteriorWalls = lvl.Walls.Where(w => w.IsExterior).ToList();
+            if (exteriorWalls.Count < 4) continue;
+            if (!TryBuildExteriorPolygon(exteriorWalls, out var footprint, out _)) continue;
+
+            var candidates = new List<(RoomPolygonDto room, double minX, double minY, double maxX, double maxY, double area, int rank)>();
+            foreach (var r in lvl.Rooms)
+            {
+                if (r.Polygon is null || r.Polygon.Count < 4) continue;
+
+                var xs = r.Polygon.Select(p => p.XM).ToArray();
+                var ys = r.Polygon.Select(p => p.YM).ToArray();
+                var minX = Clamp(xs.Min(), 0, lvl.WidthM);
+                var maxX = Clamp(xs.Max(), 0, lvl.WidthM);
+                var minY = Clamp(ys.Min(), 0, lvl.DepthM);
+                var maxY = Clamp(ys.Max(), 0, lvl.DepthM);
+                var area = Math.Abs((maxX - minX) * (maxY - minY));
+
+                var rank = RoomPriority(r.Type);
+                candidates.Add((r, minX, minY, maxX, maxY, area, rank));
+            }
+
+            var kept = new List<(string id, double minX, double minY, double maxX, double maxY, RoomPolygonDto room)>();
+            foreach (var c in candidates
+                         .OrderByDescending(x => x.rank)
+                         .ThenByDescending(x => x.area))
+            {
+                if (c.area <= 0.5) continue;
+                if (!IsRoomInsideFootprint(c.minX, c.minY, c.maxX, c.maxY, footprint)) continue;
+
+                var rect = (id: c.room.Id, minX: c.minX, minY: c.minY, maxX: c.maxX, maxY: c.maxY);
+                var overlaps = kept.Any(k => Overlaps(rect, (k.id, k.minX, k.minY, k.maxX, k.maxY)));
+                if (overlaps) continue;
+
+                c.room.Polygon = new List<Vec2Dto>
+                {
+                    new() { XM = Math.Round(c.minX, 3), YM = Math.Round(c.minY, 3) },
+                    new() { XM = Math.Round(c.maxX, 3), YM = Math.Round(c.minY, 3) },
+                    new() { XM = Math.Round(c.maxX, 3), YM = Math.Round(c.maxY, 3) },
+                    new() { XM = Math.Round(c.minX, 3), YM = Math.Round(c.maxY, 3) }
+                };
+                c.room.AreaM2 = Math.Round(c.area, 3);
+                kept.Add((c.room.Id, c.minX, c.minY, c.maxX, c.maxY, c.room));
+            }
+
+            lvl.Rooms = kept.Select(k => k.room).ToList();
+        }
+
+        return true;
+    }
+
+    private static int RoomPriority(string? type)
+    {
+        if (string.Equals(type, "hall", StringComparison.OrdinalIgnoreCase)) return 100;
+        if (string.Equals(type, "stairs", StringComparison.OrdinalIgnoreCase)) return 95;
+        if (string.Equals(type, "bathroom", StringComparison.OrdinalIgnoreCase)) return 80;
+        if (string.Equals(type, "bedroom", StringComparison.OrdinalIgnoreCase)) return 70;
+        if (string.Equals(type, "living", StringComparison.OrdinalIgnoreCase)) return 65;
+        if (string.Equals(type, "kitchen", StringComparison.OrdinalIgnoreCase)) return 60;
+        return 50;
+    }
+
+    private static double Clamp(double value, double min, double max)
+        => Math.Min(max, Math.Max(min, value));
+
+    private static void NormalizeOrientationByEntryDoor(FloorPlanSpecDto spec)
+    {
+        if (spec.Levels is null || spec.Levels.Count == 0) return;
+
+        var first = spec.Levels.OrderBy(l => l.Level).First();
+        if (first.Walls is null || first.Doors is null || first.Walls.Count == 0 || first.Doors.Count == 0) return;
+
+        var entryDoor = first.Doors.FirstOrDefault(d => first.Walls.Any(w => w.Id == d.WallId && w.IsExterior));
+        if (entryDoor is null) return;
+
+        var entryWall = first.Walls.FirstOrDefault(w => w.Id == entryDoor.WallId && w.IsExterior);
+        if (entryWall is null) return;
+
+        // Keep left/right as generated by AI; only flip vertically if entry ends up on the "back" side.
+        var entryMidY = (entryWall.A.YM + entryWall.B.YM) / 2.0;
+        var shouldFlipY = entryMidY < (first.DepthM / 2.0);
+        if (!shouldFlipY) return;
+
+        foreach (var lvl in spec.Levels)
+            FlipLevelY(lvl);
+    }
+
+    private static void FlipLevelY(FloorPlanLevelDto lvl)
+    {
+        var depth = lvl.DepthM;
+        if (depth <= 0) return;
+
+        if (lvl.Walls is not null)
+        {
+            foreach (var w in lvl.Walls)
+            {
+                if (w.A is not null) w.A.YM = Math.Round(depth - w.A.YM, 3);
+                if (w.B is not null) w.B.YM = Math.Round(depth - w.B.YM, 3);
+            }
+        }
+
+        if (lvl.Rooms is not null)
+        {
+            foreach (var r in lvl.Rooms)
+            {
+                if (r.Polygon is null) continue;
+                foreach (var p in r.Polygon)
+                    p.YM = Math.Round(depth - p.YM, 3);
+            }
+        }
     }
 }

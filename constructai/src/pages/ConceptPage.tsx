@@ -70,6 +70,7 @@ export default function ConceptPage() {
   const [planLoading, setPlanLoading] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
   const [floorPlan, setFloorPlan] = useState<FloorPlanSpec | null>(null);
+  const [floorPlanRef, setFloorPlanRef] = useState<number | null>(null);
 
   // Viewer state (FloorPlanViewer expects index; we keep index directly)
   const [activeFloorIndex, setActiveFloorIndex] = useState<number>(0);
@@ -88,6 +89,7 @@ export default function ConceptPage() {
       setServerPrompt(null);
 
       setFloorPlan(null);
+      setFloorPlanRef(null);
       setPlanError(null);
       setSelectedRoomId(undefined);
       setActiveFloorIndex(0);
@@ -145,6 +147,39 @@ export default function ConceptPage() {
 
       const data = (await res.json()) as GenerateFloorPlanResponse;
       setFloorPlan(data.spec);
+      setFloorPlanRef(data.floorPlanPublicId);
+    } catch (e) {
+      setPlanError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPlanLoading(false);
+    }
+  }
+
+  async function rotateFloorPlan(direction: "cw" | "ccw") {
+    try {
+      setPlanLoading(true);
+      setPlanError(null);
+      setSelectedRoomId(undefined);
+
+      if (!floorPlanRef) throw new Error("Saknar floorPlanPublicId. Generera en planlosning forst.");
+
+      const res = await fetch(`http://localhost:5162/api/design/floorplan/${floorPlanRef}/rotate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          direction,
+          quarterTurns: 1,
+        }),
+      });
+
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`HTTP ${res.status}: ${text}`);
+      }
+
+      const data = (await res.json()) as GenerateFloorPlanResponse;
+      setFloorPlan(data.spec);
+      setFloorPlanRef(data.floorPlanPublicId);
     } catch (e) {
       setPlanError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -301,6 +336,27 @@ export default function ConceptPage() {
                   <div className="text-xs text-slate-400">Generera planlösning efter att bilden är skapad.</div>
                 </div>
               </div>
+
+              {floorPlan && floorPlanRef && (
+                <div className="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => rotateFloorPlan("ccw")}
+                    disabled={planLoading}
+                    className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                  >
+                    Rotera vanster
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rotateFloorPlan("cw")}
+                    disabled={planLoading}
+                    className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                  >
+                    Rotera hoger
+                  </button>
+                </div>
+              )}
 
               <div className="mt-3">
                 <FloorPlanPrompt

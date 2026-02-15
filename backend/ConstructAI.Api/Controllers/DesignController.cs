@@ -140,6 +140,62 @@ public class DesignController : ControllerBase
         });
     }
 
+    [HttpPost("floorplan/{floorPlanRef}/rotate")]
+    [Produces("application/json")]
+    [ProducesResponseType(typeof(FloorPlanSpecDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RotateFloorPlan(
+        string floorPlanRef,
+        [FromBody] RotateFloorPlanRequest request,
+        CancellationToken ct)
+    {
+        if (!TryNormalizeClockwiseTurns(request?.Direction, request?.QuarterTurns ?? 1, out var cwTurns, out var error))
+            return BadRequest(new { error });
+
+        var floorPlan = await ResolveFloorPlanAsync(floorPlanRef, ct);
+        if (floorPlan is null)
+            return NotFound(new { error = $"Unknown floorPlanRef: {floorPlanRef}" });
+
+        FloorPlanSpecDto? dto;
+        try
+        {
+            dto = JsonSerializer.Deserialize<FloorPlanSpecDto>(
+                floorPlan.PlanJson,
+                new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = $"Kunde inte läsa sparad planlösning: {ex.Message}" });
+        }
+
+        if (dto is null || dto.Levels is null || dto.Levels.Count == 0)
+            return BadRequest(new { error = "Sparad planlösning saknar giltig spec." });
+
+        if (cwTurns != 0)
+        {
+            FloorPlanTransformService.RotateClockwise(dto, cwTurns);
+            floorPlan.PlanJson = JsonSerializer.Serialize(dto, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                WriteIndented = false
+            });
+
+            await _db.SaveChangesAsync(ct);
+        }
+
+        return Ok(new
+        {
+            conceptPublicId = floorPlan.Concept.PublicId,
+            floorPlanPublicId = floorPlan.PublicId,
+            floorPlanId = floorPlan.Id.ToString("n"),
+            spec = dto
+        });
+    }
+
     private async Task<ConceptEntity?> ResolveConceptAsync(string conceptRef, CancellationToken ct)
     {
         // 1) Om det är en siffra: tolka som PublicId
@@ -153,6 +209,62 @@ public class DesignController : ControllerBase
             return null;
 
         return await _db.Concepts.FirstOrDefaultAsync(x => x.Id == guid, ct);
+    }
+
+    private async Task<FloorPlanEntity?> ResolveFloorPlanAsync(string floorPlanRef, CancellationToken ct)
+    {
+        if (long.TryParse(floorPlanRef, out var publicId))
+        {
+            return await _db.FloorPlans
+                .Include(x => x.Concept)
+                .FirstOrDefaultAsync(x => x.PublicId == publicId, ct);
+        }
+
+        if (!Guid.TryParse(floorPlanRef, out var guid))
+            return null;
+
+        return await _db.FloorPlans
+            .Include(x => x.Concept)
+            .FirstOrDefaultAsync(x => x.Id == guid, ct);
+    }
+
+    private static bool TryNormalizeClockwiseTurns(
+        string? direction,
+        int quarterTurns,
+        out int clockwiseTurns,
+        out string? error)
+    {
+        clockwiseTurns = 0;
+        error = null;
+
+        var dir = (direction ?? "cw").Trim().ToLowerInvariant();
+        var isCw = dir is "" or "cw" or "clockwise" or "right";
+        var isCcw = dir is "ccw" or "counterclockwise" or "left";
+        if (!isCw && !isCcw)
+        {
+            error = "direction måste vara 'cw' eller 'ccw'.";
+            return false;
+        }
+
+        if (quarterTurns == 0)
+        {
+            clockwiseTurns = 0;
+            return true;
+        }
+
+        var steps = Math.Abs(quarterTurns) % 4;
+        if (steps == 0)
+        {
+            clockwiseTurns = 0;
+            return true;
+        }
+
+        var cw = isCw;
+        if (quarterTurns < 0)
+            cw = !cw;
+
+        clockwiseTurns = cw ? steps : (4 - steps) % 4;
+        return true;
     }
 
     private static int StableSeed(string input)
