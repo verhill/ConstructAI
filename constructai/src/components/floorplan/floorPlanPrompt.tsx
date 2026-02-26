@@ -27,10 +27,12 @@ export default function FloorPlanPrompt({
     <div className="space-y-3">
       <div className="grid grid-cols-3 gap-2">
         <div className="col-span-1">
-          <label className="text-xs text-slate-400">Våningar</label>
+          <label htmlFor="floor-count" className="text-xs text-slate-400">Våningar</label>
           <input
+            id="floor-count"
             type="number"
             min={1}
+            step={1}
             value={floors}
             onChange={(e) => setFloors(Math.max(1, Number(e.target.value) || 1))}
             className="mt-1 w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm outline-none focus:border-white/20"
@@ -39,10 +41,12 @@ export default function FloorPlanPrompt({
         </div>
 
         <div className="col-span-2">
-          <label className="text-xs text-slate-400">Målarea (m²)</label>
+          <label htmlFor="target-area-m2" className="text-xs text-slate-400">Målarea (m²)</label>
           <input
+            id="target-area-m2"
             type="number"
             min={20}
+            step={1}
             value={targetAreaM2}
             onChange={(e) => setTargetAreaM2(Math.max(20, Number(e.target.value) || 20))}
             className="mt-1 w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm outline-none focus:border-white/20"
@@ -52,8 +56,9 @@ export default function FloorPlanPrompt({
       </div>
 
       <div>
-        <label className="text-xs text-slate-400">Planlösningsprompt</label>
+        <label htmlFor="floorplan-prompt" className="text-xs text-slate-400">Planlösningsprompt</label>
         <textarea
+          id="floorplan-prompt"
           value={userPrompt}
           onChange={(e) => setUserPrompt(e.target.value)}
           placeholder="Ex: 3 sovrum, öppen planlösning kök/vardagsrum, 2 badrum, tvättstuga, förvaring..."

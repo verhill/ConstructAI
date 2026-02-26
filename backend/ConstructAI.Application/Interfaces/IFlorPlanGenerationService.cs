@@ -1,11 +1,13 @@
-﻿using ConstructAI.Application.Models.FloorPlan;
+using ConstructAI.Application.Models.FloorPlan;
 
 namespace ConstructAI.Application.Interfaces;
 
 public interface IFloorPlanGenerationService
 {
-    Task<FloorPlanSpecDto> GenerateFromImageAsync(
-        string imageUrl,
+    Task<FloorPlanSvgResult> GenerateFromShapeAsync(
+        string? shapeKey,
+        string? shapeImageUrl,
+        string? conceptImageUrl,
         long conceptPublicId,
         int seed,
         string? userPrompt,

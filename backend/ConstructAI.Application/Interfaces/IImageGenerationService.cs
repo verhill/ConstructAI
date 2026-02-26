@@ -1,10 +1,13 @@
-﻿namespace ConstructAI.Application.Interfaces;
+﻿using ConstructAI.Application.Models.Image;
+
+namespace ConstructAI.Application.Interfaces;
 
 public interface IImageGenerationService
 {
-    Task<string> GenerateConceptImageAsync(
+    Task<ConceptImageGenerationResult> GenerateConceptImageAsync(
         string finalPrompt,
         string size,
-        CancellationToken ct
+        CancellationToken ct,
+        string? shapeImageUrl = null
     );
 }

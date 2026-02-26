@@ -48,15 +48,32 @@ public class DesignController : ControllerBase
 
         var preset = string.IsNullOrWhiteSpace(request.Preset) ? "scandi" : request.Preset.Trim();
         var size = _promptBuilder.NormalizeSize(request.Size);
+        var requestedShapeKey = request.HouseShapeKey ?? request.HouseShape;
+        var houseShapeKey = _promptBuilder.NormalizeHouseShapeKey(requestedShapeKey);
+        var providedShapeImageUrl = NormalizeShapeImageUrl(request.ShapeImageUrl);
 
-        var finalPrompt = _promptBuilder.BuildConceptPrompt(request.UserPrompt, preset);
-        var imageDataUrl = await _imageService.GenerateConceptImageAsync(finalPrompt, size, ct);
+        if (!string.IsNullOrWhiteSpace(requestedShapeKey) && houseShapeKey is null)
+            return BadRequest(new { error = "houseShapeKey måste vara rectangle, square, lshape eller ushape." });
+
+        var shapeImageUrl = providedShapeImageUrl ?? _promptBuilder.GetShapeImageUrl(houseShapeKey);
+
+        if (!string.IsNullOrWhiteSpace(request.ShapeImageUrl) && providedShapeImageUrl is null)
+            return BadRequest(new { error = "shapeImageUrl måste vara en giltig https-bildlänk." });
+
+        var finalPrompt = _promptBuilder.BuildConceptPrompt(
+            request.UserPrompt,
+            preset,
+            houseShapeKey,
+            hasShapeReference: !string.IsNullOrWhiteSpace(shapeImageUrl),
+            shapeImageUrl: shapeImageUrl);
+        var imageResult = await _imageService.GenerateConceptImageAsync(
+            finalPrompt, size, ct, shapeImageUrl: shapeImageUrl);
 
         var conceptId = Guid.NewGuid();
         var seed = StableSeed(conceptId.ToString("N"));
 
         var (secureUrl, publicId) = await _imageStore.UploadDataUrlAsync(
-            imageDataUrl,
+            imageResult.ImageDataUrl,
             folder: "constructai/concepts",
             ct);
 
@@ -81,7 +98,10 @@ public class DesignController : ControllerBase
             conceptPublicId = concept.PublicId,
             imageUrl = secureUrl,
             imagePublicId = concept.ImagePublicId,
-            prompt = finalPrompt
+            prompt = imageResult.OriginalPrompt,
+            imagePromptUsed = imageResult.PromptUsedForImage,
+            refinedPrompt = imageResult.RefinedPrompt,
+            imageDebug = imageResult.Debug
         };
 
         return Ok(response);
@@ -89,7 +109,7 @@ public class DesignController : ControllerBase
 
     [HttpPost("{conceptRef}/floorplan")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(FloorPlanSpecDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(FloorPlanSvgResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GenerateFloorPlan(
@@ -97,6 +117,10 @@ public class DesignController : ControllerBase
         [FromBody] GenerateFloorPlanRequest request,
         CancellationToken ct)
     {
+        var normalizedShapeKey = _promptBuilder.NormalizeHouseShapeKey(request.HouseShapeKey);
+        if (!string.IsNullOrWhiteSpace(request.HouseShapeKey) && normalizedShapeKey is null)
+            return BadRequest(new { error = "houseShapeKey måste vara rectangle, square, lshape eller ushape." });
+
         var concept = await ResolveConceptAsync(conceptRef, ct);
         if (concept is null)
             return NotFound(new { error = $"Unknown conceptRef: {conceptRef}" });
@@ -104,9 +128,11 @@ public class DesignController : ControllerBase
         if (string.IsNullOrWhiteSpace(concept.ImageUrl))
             return BadRequest(new { error = "Concept saknar ImageUrl och kan därför inte generera planlösning." });
 
-        // ✅ AI genererar planlösning utifrån bilden + user input
-        var dto = await _floorPlanService.GenerateFromImageAsync(
-            imageUrl: concept.ImageUrl,
+        // ✅ Claude genererar SVG-planlösning utifrån husformbilden + user input
+        var svgResult = await _floorPlanService.GenerateFromShapeAsync(
+            shapeKey: normalizedShapeKey,
+            shapeImageUrl: request.ShapeImageUrl,
+            conceptImageUrl: concept.ImageUrl,
             conceptPublicId: concept.PublicId,
             seed: concept.Seed,
             userPrompt: request.UserPrompt,
@@ -114,7 +140,7 @@ public class DesignController : ControllerBase
             targetAreaM2: request.TargetAreaM2,
             ct: ct);
 
-        var planJson = JsonSerializer.Serialize(dto, new JsonSerializerOptions
+        var planJson = JsonSerializer.Serialize(svgResult, new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             WriteIndented = false
@@ -136,7 +162,9 @@ public class DesignController : ControllerBase
             conceptPublicId = concept.PublicId,
             floorPlanPublicId = floorPlan.PublicId,
             floorPlanId = floorPlan.Id.ToString("n"),
-            spec = dto
+            svgFloors = svgResult.Floors,
+            roomData = svgResult.RoomData,
+            layoutMeta = svgResult.LayoutMeta
         });
     }
 
@@ -276,5 +304,19 @@ public class DesignController : ControllerBase
                 h = h * 31 + ch;
             return h == 0 ? 1337 : h;
         }
+    }
+
+    private static string? NormalizeShapeImageUrl(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl))
+            return null;
+
+        if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var uri))
+            return null;
+
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return uri.ToString();
     }
 }

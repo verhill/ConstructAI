@@ -7,7 +7,8 @@ using Microsoft.Extensions.Configuration;
 
 namespace ConstructAI.Infrastructure.OpenAI.FloorPlan;
 
-public sealed class OpenAIFloorPlanGenerationService : IFloorPlanGenerationService
+// Ersatt av ClaudeFloorPlanService – behålls som referens men registreras inte längre i DI
+public sealed class OpenAIFloorPlanGenerationService
 {
     private readonly HttpClient _http;
     private readonly string _apiKey;

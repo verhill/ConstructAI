@@ -3,8 +3,8 @@ using ConstructAI.Api.Storage;
 using ConstructAI.Application.Interfaces;
 using ConstructAI.Application.Prompt;
 using ConstructAI.Infrastructure;                 // NEW
+using ConstructAI.Infrastructure.Anthropic;
 using ConstructAI.Infrastructure.OpenAI;
-using ConstructAI.Infrastructure.OpenAI.FloorPlan;
 using ConstructAI.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -24,7 +24,7 @@ builder.Services
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-// CORS – tillåt Vite frontend
+// CORS â€“ tillÃ¥t Vite frontend
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
@@ -55,7 +55,10 @@ builder.Services.AddDbContext<ConstructAIDbContext>(options =>
 });
 
 builder.Services.AddSingleton<IImageStore, CloudinaryImageStore>();
-builder.Services.AddHttpClient<IFloorPlanGenerationService, OpenAIFloorPlanGenerationService>();
+builder.Services.AddHttpClient<IFloorPlanGenerationService, ClaudeFloorPlanService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(300); // Claude floor-plan generation can take 3-5 min
+});
 
 
 
@@ -74,10 +77,10 @@ app.UseHttpsRedirection();
 // Controllers endpoints
 app.MapControllers();
 
-// Root – för test i webbläsare
+// Root â€“ fÃ¶r test i webblÃ¤sare
 app.MapGet("/", () => "API is running. Go to /swagger");
 
-// Health endpoint – används av frontend
+// Health endpoint â€“ anvÃ¤nds av frontend
 app.MapGet("/api/health", () => Results.Ok(new
 {
     status = "ok",
