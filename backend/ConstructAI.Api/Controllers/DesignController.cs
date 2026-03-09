@@ -21,19 +21,22 @@ public class DesignController : ControllerBase
     private readonly ConstructAIDbContext _db;
     private readonly IImageStore _imageStore;
     private readonly IFloorPlanGenerationService _floorPlanService;
+    private readonly I3DModelGenerationService _model3dService;
 
     public DesignController(
         PromptBuilder promptBuilder,
         IImageGenerationService imageService,
         ConstructAIDbContext db,
         IImageStore imageStore,
-        IFloorPlanGenerationService floorPlanService)
+        IFloorPlanGenerationService floorPlanService,
+        I3DModelGenerationService model3dService)
     {
         _promptBuilder = promptBuilder;
         _imageService = imageService;
         _db = db;
         _imageStore = imageStore;
         _floorPlanService = floorPlanService;
+        _model3dService = model3dService;
     }
 
     [HttpPost("concept-image")]
@@ -222,6 +225,36 @@ public class DesignController : ControllerBase
             floorPlanId = floorPlan.Id.ToString("n"),
             spec = dto
         });
+    }
+
+    [HttpPost("{conceptRef}/model3d")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Generate3DModel(
+        string conceptRef,
+        [FromBody] Generate3DModelRequest request,
+        CancellationToken ct)
+    {
+        var concept = await ResolveConceptAsync(conceptRef, ct);
+        if (concept is null)
+            return NotFound(new { error = $"Unknown conceptRef: {conceptRef}" });
+
+        if (string.IsNullOrWhiteSpace(concept.ImageUrl))
+            return BadRequest(new { error = "Concept saknar ImageUrl." });
+
+        var normalizedShapeKey = _promptBuilder.NormalizeHouseShapeKey(request.HouseShapeKey) ?? "rectangle";
+        var floors = request.Floors is > 0 ? request.Floors.Value : 2;
+
+        var geometry = await _model3dService.GenerateHouseGeometryAsync(
+            concept.ImageUrl,
+            normalizedShapeKey,
+            floors,
+            request.ShapeImageUrl,
+            ct);
+
+        return Ok(geometry);
     }
 
     private async Task<ConceptEntity?> ResolveConceptAsync(string conceptRef, CancellationToken ct)

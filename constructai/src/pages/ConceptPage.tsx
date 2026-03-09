@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, lazy, Suspense, Component } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeftIcon,
@@ -16,6 +17,34 @@ import { CheckCircleIcon } from "@heroicons/react/24/solid";
 import type { FloorSvgLayoutMeta, FloorSvgLevel, FloorSvgRoomPanel } from "../domain/floorplan/floorPlanSvg";
 import FloorPlanPrompt from "../components/floorplan/floorPlanPrompt";
 import FloorPlanViewer from "../components/floorplan/floorPlanViewer";
+import type { HouseGeometry3D } from "../domain/model3d/houseGeometry";
+
+// Lazy-load 3D viewer – Three.js is large and should not block initial page load
+const House3DViewer = lazy(() => import("../components/model3d/House3DViewer"));
+
+// Simple error boundary for 3D viewer
+class Viewer3DErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+  static getDerivedStateFromError(error: unknown) {
+    return { hasError: true, message: error instanceof Error ? error.message : String(error) };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-xl border border-red-500/20 bg-red-500/[0.05] px-4 py-3 text-sm text-red-300">
+          3D-viewern kunde inte laddas: {this.state.message}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 type PresetKey = "modern" | "scandi" | "minimal" | "classic";
 type HouseShapeKey = "rectangle" | "square" | "lshape" | "ushape";
@@ -152,6 +181,10 @@ export default function ConceptPage() {
   const [floorPlanLayoutMeta, setFloorPlanLayoutMeta] = useState<FloorSvgLayoutMeta | null>(null);
   const [svgRotation, setSvgRotation] = useState<number>(0);
 
+  const [model3dData, setModel3dData] = useState<HouseGeometry3D | null>(null);
+  const [model3dLoading, setModel3dLoading] = useState(false);
+  const [model3dError, setModel3dError] = useState<string | null>(null);
+
   const debugPrompt = useMemo(
     () => buildPromptPreview(prompt, preset, selectedHouseShape),
     [prompt, preset, selectedHouseShape],
@@ -178,6 +211,8 @@ export default function ConceptPage() {
       setFloorPlanLayoutMeta(null);
       setSvgRotation(0);
       setPlanError(null);
+      setModel3dData(null);
+      setModel3dError(null);
 
       const res = await fetch("http://localhost:5162/api/design/concept-image", {
         method: "POST",
@@ -244,6 +279,41 @@ export default function ConceptPage() {
       setPlanError(e instanceof Error ? e.message : String(e));
     } finally {
       setPlanLoading(false);
+    }
+  }
+
+  async function generate3DModel() {
+    try {
+      setModel3dLoading(true);
+      setModel3dError(null);
+      if (!conceptRef) throw new Error("Saknar conceptRef. Generera en bild först.");
+      if (!selectedHouseShape) throw new Error("Saknar husform.");
+
+      const floors = floorPlanLayoutMeta?.subtitle?.match(/(\d+)\s*våning/i)?.[1]
+        ? parseInt(floorPlanLayoutMeta.subtitle.match(/(\d+)\s*våning/i)![1])
+        : 2;
+
+      const res = await fetch(`http://localhost:5162/api/design/${conceptRef}/model3d`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          houseShapeKey: selectedHouseShape,
+          floors,
+          shapeImageUrl: selectedHouseShape ? HOUSE_SHAPES[selectedHouseShape].referenceImageUrl : null,
+        }),
+      });
+
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`HTTP ${res.status}: ${text}`);
+      }
+
+      const data = (await res.json()) as HouseGeometry3D;
+      setModel3dData(data);
+    } catch (e) {
+      setModel3dError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setModel3dLoading(false);
     }
   }
 
@@ -719,6 +789,144 @@ export default function ConceptPage() {
                 </div>
               </div>
             )}
+
+            {/* ── 3D-modell card — unlocked after floor plan generated ── */}
+            {floorPlanSvg && floorPlanSvg.length > 0 ? (
+              <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.025]">
+
+                {/* Card header */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] px-6 py-4">
+                  <div>
+                    <div className="flex items-center gap-2.5">
+                      <div className="text-sm font-bold text-white">3D-modell</div>
+                      <span className="rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-violet-400">
+                        Steg 3
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      Interaktiv 3D-modell baserad på konceptbilden
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-4 p-6">
+                  {/* Generate button */}
+                  {!model3dData && (
+                    <button
+                      type="button"
+                      onClick={generate3DModel}
+                      disabled={model3dLoading}
+                      className="group w-full overflow-hidden rounded-xl border border-violet-500/30 bg-violet-500/10 px-6 py-3.5 text-sm font-bold text-violet-300 shadow-[0_0_20px_rgba(139,92,246,0.15)] transition-all duration-200 hover:bg-violet-500/20 hover:border-violet-500/50 hover:shadow-[0_0_30px_rgba(139,92,246,0.25)] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span className="flex items-center justify-center gap-2">
+                        {model3dLoading ? (
+                          <>
+                            <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                            Genererar 3D-modell…
+                          </>
+                        ) : (
+                          <>
+                            <CubeIcon className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
+                            Generera 3D-modell
+                          </>
+                        )}
+                      </span>
+                    </button>
+                  )}
+
+                  {/* Loading state */}
+                  {model3dLoading && (
+                    <div className="relative flex min-h-[200px] items-center justify-center rounded-xl bg-slate-950/60">
+                      <div className="absolute inset-0 animate-pulse rounded-xl bg-gradient-to-br from-violet-950/30 via-[#07090F]/60 to-purple-950/30" />
+                      <div className="relative flex flex-col items-center gap-3 text-center px-8">
+                        <div className="h-12 w-12 rounded-xl border border-violet-500/20 bg-violet-500/[0.06] flex items-center justify-center">
+                          <ArrowPathIcon className="h-5 w-5 animate-spin text-violet-500/70" />
+                        </div>
+                        <div className="text-sm font-semibold text-slate-300">AI analyserar husgeometrin</div>
+                        <div className="text-xs text-slate-500">Vanligtvis 10–20 sekunder</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Error */}
+                  {model3dError && (
+                    <div className="rounded-xl border border-red-500/20 bg-red-500/[0.05] px-4 py-3 text-sm text-red-300">
+                      {model3dError}
+                    </div>
+                  )}
+
+                  {/* 3D viewer */}
+                  {model3dData && !model3dLoading && (
+                    <>
+                      <Viewer3DErrorBoundary>
+                        <Suspense fallback={
+                          <div className="flex h-[460px] items-center justify-center rounded-xl bg-slate-950/60 text-xs text-slate-500">
+                            Laddar 3D-viewer…
+                          </div>
+                        }>
+                          <House3DViewer geometry={model3dData} heightPx={460} />
+                        </Suspense>
+                      </Viewer3DErrorBoundary>
+                      <div className="flex items-center justify-between pt-1">
+                        <div className="text-[11px] text-slate-600">
+                          Dra för att rotera · Scrollhjul för zoom · Högerklick för panning
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setModel3dData(null); setModel3dError(null); }}
+                          className="text-[11px] text-slate-600 hover:text-slate-400 transition-colors"
+                        >
+                          Återgenerera
+                        </button>
+                      </div>
+                      {/* Meta info */}
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <span className="rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500 capitalize">
+                          {model3dData.roof.type === "gabled" ? "Sadeltak" :
+                           model3dData.roof.type === "flat" ? "Platt tak" :
+                           model3dData.roof.type === "hip" ? "Valmtak" : "Pulpettak"}
+                        </span>
+                        <span className="rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500">
+                          {model3dData.building.widthM.toFixed(1)} × {model3dData.building.depthM.toFixed(1)} m
+                        </span>
+                        <span className="rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500">
+                          {model3dData.building.floors} vån · {model3dData.building.floorHeightM.toFixed(1)} m/vån
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-white/10"
+                            style={{ backgroundColor: model3dData.materials.facadeColor }}
+                          />
+                          Fasad
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-white/10"
+                            style={{ backgroundColor: model3dData.materials.roofColor }}
+                          />
+                          Tak
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : conceptRef ? (
+              /* 3D locked – floor plan not yet generated */
+              <div className="rounded-2xl border border-dashed border-white/[0.06] p-6">
+                <div className="flex items-start gap-4">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.06] bg-white/[0.02]">
+                    <CubeIcon className="h-4 w-4 text-slate-600" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-semibold text-slate-600">3D-modell låses upp</div>
+                    <div className="mt-1 text-xs leading-relaxed text-slate-700">
+                      Generera en planlösning för att sedan skapa en interaktiv 3D-modell av huset.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       </main>

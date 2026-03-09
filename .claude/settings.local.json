@@ -2,7 +2,12 @@
   "permissions": {
     "allow": [
       "Bash(dotnet build:*)",
-      "Bash(npx tsc --noEmit)"
+      "Bash(npx tsc --noEmit)",
+      "Bash(npm run build)",
+      "Bash(node -e \"const r = require\\(''./node_modules/@react-three/fiber/dist/react-three-fiber.cjs.js''\\); console.log\\(''R3F loaded OK''\\);\")",
+      "Bash(npx vite --version)",
+      "Bash(node -e \"process.version\")",
+      "Bash(npx tsc --noEmit --strict)"
     ]
   }
 }

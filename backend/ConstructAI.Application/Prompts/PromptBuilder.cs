@@ -1,4 +1,4 @@
-﻿namespace ConstructAI.Application.Prompt;
+namespace ConstructAI.Application.Prompt;
 
 public class PromptBuilder
 {
@@ -60,29 +60,49 @@ public class PromptBuilder
             "rectangle" => "Use a simple rectangular house footprint — one straight continuous block.",
             "square"    => "Use a compact square house footprint — balanced and equal on all sides.",
             "lshape"    => "Use an L-shaped house footprint with a clear offset wing creating an L.",
-            "ushape"    => "Use a U-shaped house footprint framing an open courtyard between two symmetrical parallel wings.",
+            "ushape"    => "BUILDING SHAPE — NON-NEGOTIABLE: U-SHAPED house. " +
+                           "The building has THREE wings: one long back wing and two parallel side wings " +
+                           "extending forward from each end of the back wing, forming a U. " +
+                           "There is an open courtyard or garden space enclosed between the three wings. " +
+                           "The courtyard opening faces toward the camera. " +
+                           "This is NOT an L-shape. This is NOT a rectangle. This is a U. " +
+                           "Three wings. Open center courtyard. U-shape. " +
+                           "The camera is positioned looking into the open courtyard from the front " +
+                           "so all three wings are visible simultaneously — left wing, back wing, right wing. " +
+                           "If the generated building does not have three wings with an open courtyard, " +
+                           "the prompt has been misunderstood — it must be a U-shape.",
             _           => null
         };
 
-        // Mirror the prompt structure that produces correct results:
-        // camera/setup → design brief → architectural cues → footprint cue → reference URL
-        var lines = new List<string>
-        {
-            "Create a high-quality exterior concept render of a single-family house.",
-            "3/4 front view, eye-level camera, daytime soft lighting, neutral surroundings.",
-            "No people, no cars, no text, no watermark.",
-            "Focus on clear building massing, roof shape, and openings.",
-            "",
-            $"Design brief: {userPrompt.Trim()}",
-            $"Architectural cues: {presetText}",
-        };
+        // subject → shape (CRITICAL) → silhouette → camera/photo → design brief → style → surroundings
+        var lines = new System.Collections.Generic.List<string>();
+
+        lines.Add("A single-family residential house. Exterior view. This is an architectural photograph of a house. The subject is a house. Not a person, not an animal, not an object — a house.");
 
         if (!string.IsNullOrWhiteSpace(shapeCue))
-            lines.Add($"Footprint cue: {shapeCue}");
+            lines.Add("BUILDING SHAPE — NON-NEGOTIABLE: " + shapeCue + " The camera angle must be chosen to make this shape clearly readable. The 3/4 view must show both the primary wing and the offset wing simultaneously so the " + normalizedShapeKey + " shape is immediately obvious to any viewer.");
 
         if (!string.IsNullOrWhiteSpace(shapeImageUrl))
-            lines.Add($"Reference silhouette image URL: {shapeImageUrl}");
+        {
+            var silhouetteLine = "Match this exact silhouette massing: " + shapeImageUrl;
+            if (normalizedShapeKey == "ushape")
+                silhouetteLine += " The silhouette reference image shows a U-shaped footprint. Match it exactly. Three wings. Open courtyard facing viewer.";
+            lines.Add(silhouetteLine);
+        }
 
-        return string.Join('\n', lines);
+        lines.Add("Photorealistic architectural photograph shot on location with a full-frame camera, 24-35mm lens, f/8, ISO 200, natural daylight. Real photograph, not CGI, not a render.");
+        lines.Add("Camera angle: 3/4 front-corner view, eye-level (1.6 m), slight upward tilt.");
+        lines.Add("");
+        lines.Add("Design brief: " + userPrompt.Trim());
+        lines.Add("Architectural style: " + presetText);
+        lines.Add("Roof, windows and materials must be clearly visible and match the design brief.");
+        lines.Add("Lighting: golden hour or soft overcast Nordic afternoon light. Real atmospheric sky with natural clouds — no gradient sky, no studio lighting. Sunlight casting natural soft shadows on the facade.");
+        lines.Add("Surroundings: natural Nordic surroundings — uneven grass lawn, gravel driveway, birch trees strictly at the sides and behind the building, never in front of the facade. No decorative boulders or rocks. No CGI ground plane.");
+        lines.Add("Exclude: people, cars, bicycles, street furniture, text, watermarks, logos, interior views.");
+        lines.Add("Photography style: Hasselblad medium format, architectural editorial photography. The image must be indistinguishable from a real on-site photograph.");
+
+        var builtPrompt = string.Join('\n', lines);
+        System.Console.WriteLine("[PromptBuilder] Built prompt:\n" + builtPrompt + "\n");
+        return builtPrompt;
     }
 }

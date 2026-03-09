@@ -2,10 +2,11 @@ using ConstructAI.Api.Services;
 using ConstructAI.Api.Storage;
 using ConstructAI.Application.Interfaces;
 using ConstructAI.Application.Prompt;
-using ConstructAI.Infrastructure;                 // NEW
+using ConstructAI.Infrastructure;
 using ConstructAI.Infrastructure.Anthropic;
-using ConstructAI.Infrastructure.OpenAI;
+using ConstructAI.Infrastructure.Gemini;
 using ConstructAI.Infrastructure.Persistence;
+using ConstructAI.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using System;
 
@@ -36,15 +37,15 @@ builder.Services.AddCors(options =>
     });
 });
 
-// HttpClient for OpenAI
-builder.Services.AddHttpClient("OpenAI", client =>
+// HttpClient for Gemini Imagen
+builder.Services.AddHttpClient("Gemini", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(120);
 });
 
 // DI
 builder.Services.AddSingleton<PromptBuilder>();
-builder.Services.AddScoped<IImageGenerationService, OpenAiImageService>();
+builder.Services.AddScoped<IImageGenerationService, GeminiImageService>();
 builder.Services.AddSingleton<IConceptStore, InMemoryConceptStore>();
 
 // NEW: Infrastructure (DbContext, PostgreSQL, osv)
@@ -59,6 +60,36 @@ builder.Services.AddHttpClient<IFloorPlanGenerationService, ClaudeFloorPlanServi
 {
     client.Timeout = TimeSpan.FromSeconds(300); // Claude floor-plan generation can take 3-5 min
 });
+
+builder.Services.AddHttpClient<I3DModelGenerationService, Claude3DModelService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(120);
+});
+
+// House3D pipeline services
+builder.Services.AddMemoryCache();
+
+// Named HttpClient for Cloudinary image fetching (30s timeout per image)
+builder.Services.AddHttpClient("Cloudinary", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+
+// Named HttpClient for Anthropic step 1 (image analysis → prompt)
+builder.Services.AddHttpClient("Anthropic3DPrompt", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(120);
+});
+
+// Named HttpClient for Anthropic step 2 (prompt → Three.js scene)
+builder.Services.AddHttpClient("Anthropic3D", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(120);
+});
+
+builder.Services.AddSingleton<ICloudinaryImageService, CloudinaryImageService>();
+builder.Services.AddSingleton<IClaude3DPromptService, Claude3DPromptAnalysisService>();
+builder.Services.AddSingleton<IClaude3DGenerationService, Claude3DGenerationService>();
 
 
 
