@@ -84,7 +84,7 @@ public class House3DController : ControllerBase
         try
         {
             generatedPrompt = await _promptService.AnalyzeImagesAsync(
-                images, request.ExteriorUrl, request.PlattaUrl, request.FloorPlanUrl, ct);
+                images[0], images[1], images[2], ct);
         }
         catch (Exception ex)
         {

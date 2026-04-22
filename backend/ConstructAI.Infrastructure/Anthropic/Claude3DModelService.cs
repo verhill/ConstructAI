@@ -6,6 +6,11 @@ using Microsoft.Extensions.Configuration;
 
 namespace ConstructAI.Infrastructure.Anthropic;
 
+/// <summary>
+/// LEGACY pipeline — called by DesignController (POST /api/design/{ref}/model3d).
+/// Returns HouseGeometry3D for the old House3DViewer rendering path.
+/// Do NOT use for the new House3D pipeline (House3DController / House3DModel).
+/// </summary>
 public sealed class Claude3DModelService : I3DModelGenerationService
 {
     private readonly HttpClient _http;
@@ -39,7 +44,7 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         Console.WriteLine("=== SLUT STEG 1 ===");
 
         // ── Steg 2: Generera JSON-geometri med bilderna + analysen ───────────────
-        var systemPrompt = BuildSystemPrompt();
+        var systemPrompt = BuildSystemPrompt(shapeKey);
         var userText = BuildUserText(shapeKey, floors, architectureDescription);
 
         var raw = await CallClaudeAsync(systemPrompt, userText, conceptImageUrl, shapeImageUrl, ct);
@@ -94,12 +99,26 @@ public sealed class Claude3DModelService : I3DModelGenerationService
 
             Beskriv specifikt:
             1. Husvolymer och proportioner: uppskattad bredd × djup i meter, primär volym och eventuella tillbyggnader/vingar
+
             2. Taktyp (sadeltak/platt tak/valmtak/pulpettak), ungefärlig takvinkel i grader, nockriktning, takutsprång
+
             3. Fasadfärger (dominanta hex-värden): fasad, tak, fönster, trim, sockel
-            4. Fönsterplaceringar: antal fönster per fasad, relativa positioner (xRel 0..1), vilken våning (yFloor), storlek
+
+            4. FÖNSTERANALYS – viktigast:
+               Konceptbilden visar husets FRAMSIDA (front) + delvis höger sida (right).
+               För varje fönster på FRAMSIDAN, ange:
+                 - xRel: horisontell mittposition som bråkdel av fasadbredden (0=vänster, 1=höger)
+                   Exempel: fasad 12 m bred, fönster 2 m från vänster → xRel ≈ 0.17
+                 - yFloor: vilken våning (1=bottenvåning, 2=övervåning)
+                 - Storlek: ungefärlig bredd och höjd som andel av fasad
+               Lista ALLA synliga fönster på framsidan med dessa värden.
+               Notera om dörren är synlig — ange dess xRel-position.
+               För höger sida (right): lista fönster med xRel längs sidans djup.
+               Baksida (back): ej synlig — lämna tom.
+
             5. Sekundära volymer: finns det lägre tillbyggda delar, vingar eller entrépartier? Beskriv deras position relativt primärvolymen.
 
-            Ge en konkret, teknisk beskrivning som ska användas för att bygga en korrekt 3D-modell.
+            Ge en konkret, teknisk beskrivning med exakta xRel-värden för varje fönster. Dessa används direkt för att bygga korrekt 3D-modell.
             """
         });
 
@@ -252,7 +271,10 @@ public sealed class Claude3DModelService : I3DModelGenerationService
                 Roof      = ParseRoof(root),
                 Materials = ParseMaterials(root),
                 Facades   = ParseFacadesFromElement(root),
-                Volumes   = ParseAndSnapVolumes(root, building),
+                // Complex footprints use extruded polygon — clear any volumes Claude may have emitted
+                Volumes   = building.Footprint is "lshape" or "ushape"
+                                ? []
+                                : ParseAndSnapVolumes(root, building),
                 Door      = ParseDoor(root),
                 Patio     = ParsePatio(root),
                 Meta      = ParseMeta(root)
@@ -273,7 +295,8 @@ public sealed class Claude3DModelService : I3DModelGenerationService
 
         return new Building3D
         {
-            Footprint = GetString(b, "footprint", shapeKey),
+            // Always use the user-selected shapeKey — Claude must not override it.
+            Footprint = shapeKey,
             WidthM = GetDouble(b, "widthM", 10),
             DepthM = GetDouble(b, "depthM", 8),
             Floors = GetInt(b, "floors", floors),
@@ -537,8 +560,22 @@ public sealed class Claude3DModelService : I3DModelGenerationService
 
     // ─── Prompts ─────────────────────────────────────────────────────────────────
 
-    private static string BuildSystemPrompt() =>
-        """
+    private static string BuildSystemPrompt(string shapeKey)
+    {
+        var isComplex = shapeKey is "lshape" or "ushape";
+        var footprintValue = isComplex ? shapeKey : "rectangle";
+        var footprintRule  = isComplex
+            ? $"""
+              - building.footprint: MÅSTE vara "{shapeKey}" — ändra INTE detta värde.
+              - building.widthM/depthM: total yttre begränsningsruta för hela L-/U-formen (meter).
+              - volumes: MÅSTE vara [] (tom array) — inga sekundärvolymer används för {shapeKey}.
+              """
+            : """
+              - building.footprint: alltid "rectangle".
+              - volumes: lämna [] om enkelt hus; annars beskriv anslutande sekundärvolymer (vingar).
+              """;
+
+        return $$"""
         Du är en 3D-arkitekturanalytiker. Din uppgift är att analysera bilder av ett hus
         och returnera en JSON-beskrivning av husets 3D-geometri.
 
@@ -548,7 +585,7 @@ public sealed class Claude3DModelService : I3DModelGenerationService
 
         {
           "building": {
-            "footprint": "rectangle",
+            "footprint": "{{footprintValue}}",
             "widthM": 12.0,
             "depthM": 8.0,
             "floors": 2,
@@ -591,7 +628,7 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         }
 
         FÄLTBESKRIVNINGAR:
-        - building: beskriver den PRIMÄRA (högsta/största) rektangulära volymen. Alltid "rectangle".
+        {{footprintRule}}
         - building.widthM: uppskattad bredd i meter (5–30 m)
         - building.depthM: uppskattad djup i meter (5–25 m)
         - building.floorHeightM: typiskt 2.7–3.2
@@ -623,75 +660,60 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         - materials.roofColor: takfärg som hex
         - materials.trimColor: list-/ramfärg som hex. För trähus: varm träton t.ex. "#c8a96e".
           För mörka hus med stående panel: välj en nyans mörkare/ljusare än fasadfärgen.
+        ╔══════════════════════════════════════════════════════════════════════════╗
+        ║  FASADDEFINITIONER – KRITISK REGEL                                     ║
+        ║                                                                        ║
+        ║  Konceptbilden visar huset framifrån+snett. Mappa så här:             ║
+        ║  "front"  = den mest synliga/exponerade fasaden i konceptbilden        ║
+        ║  "right"  = höger sida av huset (delvis synlig i bilden)               ║
+        ║  "left"   = vänster sida (sällan synlig)                               ║
+        ║  "back"   = baksidan (EJ synlig i bilden)                              ║
+        ╚══════════════════════════════════════════════════════════════════════════╝
+
         - facades: PLATTA arrayer av fönsterobjekt per fasad (front/back/left/right)
-        - window.xRel: horisontell center 0..1 (0=vänster, 1=höger av fasaden)
-        - window.yFloor: våning (1=bottenvåning)
+        - window.xRel: horisontell center 0..1 (0=vänster kant, 1=höger kant av DENNA fasad)
+        - window.yFloor: våning (1=bottenvåning, 2=övervåning)
         - window.widthRel: fönsterbredd som andel av fasadbredden (0.04..0.4)
         - window.heightRel: fönsterhöjd som andel av våningshöjden (0.1..0.8)
 
-        FÖNSTERPLACERING – läs av bilden noggrant:
-        - Placera fönster exakt där de SYNS på bilden, ange rätt xRel och yFloor
-        - Storlek: smala fönster widthRel≈0.08, normala≈0.14, breda≈0.22, panorama≈0.35
-        - Höjd: normala heightRel≈0.40, höga/franska dörrar ≈0.65
+        FÖNSTERPLACERING – exakt läsning av konceptbilden:
+        STEG 1 – Räkna fönster på framsidan (front):
+          Identifiera varje fönster per våning. För varje fönster:
+          - Uppskatta xRel: fönstrets horisontella mittläge som bråkdel av fasadbredden.
+            Exempel: fönster längst till vänster på en 12 m bred fasad → xRel ≈ 0.15
+            Centrerat fönster → xRel = 0.50, längst höger → xRel ≈ 0.85
+          - Dörrens utrymme: om dörr är till vänster (xRel≈0.35), placera inte ett fönster
+            på samma position. Flankerande fönster har xRel ≈ 0.15 och 0.75.
+        STEG 2 – Sida (right/left):
+          Synliga fönster på höger/vänster sida → ange xRel längs SIDANS djup.
+          Om sidan inte syns tydligt: 2 jämnt fördelade fönster per våning (xRel 0.33 och 0.67).
+        STEG 3 – Baksidan (back):
+          Baksidan syns INTE i konceptbilden. Lämna "back": [] — renderaren speglar
+          framsidans fönster automatiskt.
 
-        - door: OBLIGATORISKT – placera ytterdörren på fasad "front"|"back"|"left"|"right".
-          xRel: horisontell center 0..1 längs den fasaden. widthM: 0.9–1.2. heightM: 2.0–2.2.
-          Om ingen ytterdörr är synlig, placera en rimlig dörr på framsidan.
+        Fönsterstorlekar:
+        - Smalt fönster: widthRel≈0.08, heightRel≈0.40
+        - Normalt fönster: widthRel≈0.14, heightRel≈0.42
+        - Brett/panorama: widthRel≈0.22–0.32, heightRel≈0.45
+        - Franska dörr/högt: widthRel≈0.10, heightRel≈0.65
+
+        - door: OBLIGATORISKT – placera ytterdörren exakt där den syns i bilden.
+          wall: "front" (normalt), xRel: horisontell center 0..1.
+          widthM: 0.9–1.2. heightM: 2.0–2.2.
+          Om dörr syns i mitten → xRel=0.50. Till vänster av mitten → xRel≈0.30–0.40.
+          Om ingen ytterdörr är synlig: placera en rimlig dörr med xRel=0.50.
         - patio: uteplatts-/terrassplatta utanför ytterdörren (null om ingen terrass syns).
           wall: samma fasad som dörren. widthM: plattans bredd längs fasaden. depthM: djup ut från huset.
-        - volumes: ANSLUTANDE sekundärvolymer (vingar, entrépartier). Lämna [] om enkelt hus.
-
-          ╔══════════════════════════════════════════════════════════════════╗
-          ║  VOLYM-PLACERING – KRITISK REGEL FÖR KORREKT ANSLUTNING        ║
-          ║  Primärvolymens centrum = (0, 0) i XZ-planet.                  ║
-          ║  En volym MÅSTE ansluta mot primärvolymen – INGEN luftgap.     ║
-          ║                                                                 ║
-          ║  Korrekt offsetX för vinge bredvid primärvolymen:              ║
-          ║    HÖGER:  offsetX = +(primärW/2 + volW/2)                     ║
-          ║    VÄNSTER: offsetX = -(primärW/2 + volW/2)                    ║
-          ║  Korrekt offsetZ för vinge fram/bak:                           ║
-          ║    FRAM:   offsetZ = +(primärD/2 + volD/2)                     ║
-          ║    BAK:    offsetZ = -(primärD/2 + volD/2)                     ║
-          ║  L-form (vinge bakåt-höger): offsetX = +(primärW/2 + volW/2)  ║
-          ║    och offsetZ centreras mot bakkanten av primärvolymen.       ║
-          ╚══════════════════════════════════════════════════════════════════╝
-
-          BERÄKNA ALLTID offset med exakta formler ovan.
-          Ange ALDRIG ett offsetvärde som skapar ett gap > 0 m.
-
-          EXEMPEL 1 — Vinge direkt till höger (primär 10m bred, vinge 5m bred):
-          offsetX = +(10/2 + 5/2) = +7.5  → volymerna delar vägg vid X=+5.
-          "volumes": [{ "id": "right_wing", "offsetX": 7.5, "offsetZ": 0.0,
-            "widthM": 5.0, "depthM": 6.0, "floors": 1, "floorHeightM": 2.8,
-            "roof": { "type": "gabled", "pitchDeg": 28, "ridgeDirection": "longitudinal",
-                      "overhangM": 0.5, "ridgeHeightM": 1.6 },
-            "facades": { "front": [], "back": [], "left": [], "right": [] } }]
-
-          EXEMPEL 2 — Entréparti centrerat framför (primär 8m djup, entré 3m djupt):
-          offsetZ = +(8/2 + 3/2) = +5.5
-          "volumes": [{ "id": "entrance", "offsetX": 0.0, "offsetZ": 5.5,
-            "widthM": 4.0, "depthM": 3.0, "floors": 1, "floorHeightM": 2.8,
-            "roof": { "type": "flat", "pitchDeg": 0, "ridgeDirection": "longitudinal",
-                      "overhangM": 0.3, "ridgeHeightM": 0.25 },
-            "facades": { "front": [], "back": [], "left": [], "right": [] } }]
-
-          EXEMPEL 3 — L-form: vinge bakåt-höger (primär 10×8 m, vinge 5×6 m):
-          Vingen delar bakkanten med primärvolymen:
-          offsetX = +(10/2 + 5/2) = +7.5
-          offsetZ = -(8/2 - 6/2) = -1.0  ← vingen är centrerad mot primärens bakkant
-          "volumes": [{ "id": "rear_wing", "offsetX": 7.5, "offsetZ": -1.0,
-            "widthM": 5.0, "depthM": 6.0, "floors": 1, "floorHeightM": 2.8,
-            "roof": { "type": "gabled", "pitchDeg": 25, "ridgeDirection": "transverse",
-                      "overhangM": 0.5, "ridgeHeightM": 1.4 },
-            "facades": { "front": [], "back": [], "left": [], "right": [] } }]
 
         Analysera bilderna noggrant och följ analysen i instruktionerna. Returnera nu ENBART JSON.
         """;
+    }
 
     private static string BuildUserText(string shapeKey, int floors, string architectureDescription)
     {
-        var volumeHint = shapeKey is "lshape" or "ushape"
-            ? $"\n5. Huset har formen '{shapeKey}' — beskriv den sekundära volymen (lägre vinge/entréparti) i 'volumes'-arrayen med korrekt offsetX/offsetZ relativt primärvolymens centrum."
+        var footprintNote = shapeKey is "lshape" or "ushape"
+            ? $"\n5. building.footprint MÅSTE vara \"{shapeKey}\" och volumes MÅSTE vara []. " +
+              $"Ange widthM/depthM som total yttre begränsningsruta för hela {shapeKey}-formen."
             : "";
 
         return $"""
@@ -710,7 +732,7 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         1. Använd de uppskattade dimensionerna (bredd × djup) från analysen
         2. Matcha taktyp, takvinkel och nockriktning exakt mot bilderna
         3. Extrahera färgkoderna (hex) från analysen
-        4. Placera fönster enligt de relativa positioner som beskrivs i analysen{volumeHint}
+        4. Placera fönster enligt de relativa positioner som beskrivs i analysen{footprintNote}
 
         Returnera ENBART JSON enligt schemat.
         """;

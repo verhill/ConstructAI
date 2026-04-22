@@ -35,17 +35,19 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
     }
 
     public async Task<GeneratedPrompt> AnalyzeImagesAsync(
-        IReadOnlyList<CloudinaryImage> images,
-        string exteriorUrl,
-        string plattaUrl,
-        string floorPlanUrl,
+        CloudinaryImage exteriorImage,
+        CloudinaryImage plattaImage,
+        CloudinaryImage floorPlanImage,
         CancellationToken ct = default)
     {
         _logger.LogInformation("Step 1: Analyzing house images with model {Model}", _model);
+        _logger.LogInformation("Step 1: Exterior image included ({Bytes} base64 chars)", exteriorImage.Base64.Length);
+        _logger.LogInformation("Step 1: Platta image included ({Bytes} base64 chars)", plattaImage.Base64.Length);
+        _logger.LogInformation("Step 1: Floor plan image included ({Bytes} base64 chars)", floorPlanImage.Base64.Length);
 
-        var seed = ComputeDeterministicSeed(exteriorUrl, plattaUrl, floorPlanUrl);
+        var seed = ComputeDeterministicSeed(exteriorImage, plattaImage, floorPlanImage);
 
-        var contentParts = BuildContentParts(images);
+        var contentParts = BuildContentParts(exteriorImage, plattaImage, floorPlanImage);
         var payload = BuildPayload(contentParts, seed);
 
         var raw = await PostToAnthropicAsync(payload, ct);
@@ -56,28 +58,27 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
         return ParseGeneratedPrompt(raw);
     }
 
-    private List<object> BuildContentParts(IReadOnlyList<CloudinaryImage> images)
+    private static List<object> BuildContentParts(
+        CloudinaryImage exteriorImage,
+        CloudinaryImage plattaImage,
+        CloudinaryImage floorPlanImage)
     {
-        var labels = new[] { "Husets exteriör (fasad/utsida):", "Husplatta/grund:", "Planlösning (floor plan):" };
-        var parts = new List<object>();
-
-        for (var i = 0; i < images.Count && i < labels.Length; i++)
+        static object ImageBlock(CloudinaryImage img) => new
         {
-            parts.Add(new { type = "text", text = labels[i] });
-            parts.Add(new
-            {
-                type   = "image",
-                source = new
-                {
-                    type       = "base64",
-                    media_type = images[i].MediaType,
-                    data       = images[i].Base64
-                }
-            });
-        }
+            type   = "image",
+            source = new { type = "base64", media_type = img.MediaType, data = img.Base64 }
+        };
 
-        parts.Add(new { type = "text", text = "Analysera de tre bilderna ovan och returnera ENBART ett giltigt JSON-objekt." });
-        return parts;
+        return
+        [
+            new { type = "text", text = "Husets exteriör (fasad/utsida):" },
+            ImageBlock(exteriorImage),
+            new { type = "text", text = "Husplatta/grund (foundation slab / concrete base):" },
+            ImageBlock(plattaImage),
+            new { type = "text", text = "Planlösning (floor plan — top-down view of rooms and walls):" },
+            ImageBlock(floorPlanImage),
+            new { type = "text", text = "Analysera de tre bilderna ovan och returnera ENBART ett giltigt JSON-objekt." },
+        ];
     }
 
     private object BuildPayload(List<object> contentParts, int seed)
@@ -136,6 +137,7 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
             if (result is null)
                 throw new InvalidOperationException("Deserialisering returnerade null.");
 
+            ValidateGeneratedPrompt(result);
             return result;
         }
         catch (Exception ex)
@@ -146,9 +148,27 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
         }
     }
 
-    private static int ComputeDeterministicSeed(string exteriorUrl, string plattaUrl, string floorPlanUrl)
+    private static void ValidateGeneratedPrompt(GeneratedPrompt prompt)
     {
-        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(exteriorUrl + plattaUrl + floorPlanUrl));
+        if (string.IsNullOrWhiteSpace(prompt.FloorPlan?.Shape))
+            throw new InvalidOperationException(
+                "Stage 1 misslyckades: floorPlan.shape saknas — husplattan analyserades inte korrekt.");
+
+        if (string.IsNullOrWhiteSpace(prompt.Facade?.ColorPrimary))
+            throw new InvalidOperationException(
+                "Stage 1 misslyckades: facade.colorPrimary saknas — exteriörbilden analyserades inte korrekt.");
+
+        if (prompt.Windows?.TotalCount is null or 0)
+            throw new InvalidOperationException(
+                "Stage 1 misslyckades: windows.totalCount är 0 — planlösningen analyserades inte korrekt.");
+    }
+
+    // Seed is derived from actual image content (not URLs) for true determinism.
+    private static int ComputeDeterministicSeed(
+        CloudinaryImage exterior, CloudinaryImage platta, CloudinaryImage floorPlan)
+    {
+        var hashBytes = SHA256.HashData(
+            Encoding.UTF8.GetBytes(exterior.Base64 + platta.Base64 + floorPlan.Base64));
         return Math.Abs(BitConverter.ToInt32(hashBytes, 0));
     }
 
@@ -222,7 +242,7 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
             "shadowDirection": "north|northeast|east|southeast|south|southwest|west|northwest"
           },
           "specialFeatures": ["feature1", "feature2"],
-          "threejsModelingNotes": "string — specific notes for Three.js 3D construction"
+          "threejsModelingNotes": "Describe volumes explicitly. Example: 'Two rectangular volumes: main wing 3x1 units running east-west, smaller wing 1.5x1 units attached to east end running north-south. Junction at east face of main wing, centered on depth. Roof valley where smaller wing meets main wing slope.' Include: number of volumes, their relative dimensions and orientation, junction/attachment points, and any roof valley lines."
         }
 
         Rules:
