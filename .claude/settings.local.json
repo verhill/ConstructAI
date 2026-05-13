@@ -7,7 +7,17 @@
       "Bash(node -e \"const r = require\\(''./node_modules/@react-three/fiber/dist/react-three-fiber.cjs.js''\\); console.log\\(''R3F loaded OK''\\);\")",
       "Bash(npx vite --version)",
       "Bash(node -e \"process.version\")",
-      "Bash(npx tsc --noEmit --strict)"
+      "Bash(npx tsc --noEmit --strict)",
+      "Read(//c/Users/hillv/OneDrive/SUP VT26/ConstructAI/backend/**)",
+      "Bash(dotnet ef *)",
+      "Bash(taskkill /PID 27708 /F)",
+      "Bash(cmd //c \"taskkill /PID 27708 /F\")",
+      "Bash(cmd //c \"taskkill /PID 32724 /F\")",
+      "Bash(ls *.sln)",
+      "Bash(ls ConstructAI.Api/*.csproj)",
+      "Bash(cmd //c \"taskkill /PID 35560 /F\")",
+      "Bash(cmd //c \"taskkill /PID 39616 /F\")",
+      "Bash(dotnet add *)"
     ]
   }
 }

@@ -1,4 +1,6 @@
-﻿using ConstructAI.Infrastructure.Persistence.Entities;
+﻿using ConstructAI.Domain.Entities;
+using ConstructAI.Infrastructure.Persistence.Configurations;
+using ConstructAI.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace ConstructAI.Infrastructure.Persistence;
@@ -8,12 +10,15 @@ public class ConstructAIDbContext : DbContext
     public ConstructAIDbContext(DbContextOptions<ConstructAIDbContext> options)
         : base(options) { }
 
-    public DbSet<ConceptEntity> Concepts => Set<ConceptEntity>();
-    public DbSet<FloorPlanEntity> FloorPlans => Set<FloorPlanEntity>();
+    public DbSet<ConceptEntity>   Concepts       => Set<ConceptEntity>();
+    public DbSet<FloorPlanEntity> FloorPlans     => Set<FloorPlanEntity>();
+    public DbSet<KnowledgeChunk>  KnowledgeChunks => Set<KnowledgeChunk>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.ApplyConfiguration(new KnowledgeChunkConfiguration());
 
         modelBuilder.Entity<ConceptEntity>(b =>
         {

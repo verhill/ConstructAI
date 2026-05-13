@@ -1,12 +1,17 @@
+using ConstructAI.Api.Seed.BuildingPermit;
 using ConstructAI.Api.Services;
 using ConstructAI.Api.Storage;
+using ConstructAI.Application.BuildingPermit.Services;
 using ConstructAI.Application.Interfaces;
+using ConstructAI.Infrastructure.Riksdagen;
 using ConstructAI.Application.Prompt;
 using ConstructAI.Infrastructure;
 using ConstructAI.Infrastructure.Anthropic;
 using ConstructAI.Infrastructure.Gemini;
 using ConstructAI.Infrastructure.Persistence;
+using ConstructAI.Infrastructure.Persistence.Repositories;
 using ConstructAI.Infrastructure.Services;
+using ConstructAI.Infrastructure.Voyage;
 using Microsoft.EntityFrameworkCore;
 using System;
 
@@ -91,9 +96,52 @@ builder.Services.AddSingleton<ICloudinaryImageService, CloudinaryImageService>()
 builder.Services.AddSingleton<IClaude3DPromptService, Claude3DPromptAnalysisService>();
 builder.Services.AddSingleton<IClaude3DGenerationService, Claude3DGenerationService>();
 
+// Building Permit Chatbot — RAG-pipeline för bygglov och detaljplaner
+builder.Services.AddHttpClient("AnthropicChatBot", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
 
+// Voyage AI embeddings — singleton eftersom HTTP-sessionen är kostsam att skapa
+builder.Services.AddHttpClient("Voyage", client =>
+{
+    var baseUrl = (builder.Configuration["Voyage:BaseUrl"] ?? "https://api.voyageai.com")
+        .TrimEnd('/') + "/";
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(
+        builder.Configuration.GetValue<int>("Voyage:TimeoutSeconds", 30));
+});
+
+builder.Services.AddScoped<IBuildingPermitChatProvider, ClaudeBuildingPermitProvider>();
+builder.Services.AddSingleton<IEmbeddingProvider, VoyageEmbeddingProvider>();
+builder.Services.AddScoped<IKnowledgeRepository, KnowledgeRepository>();
+builder.Services.AddScoped<IBuildingPermitService, BuildingPermitService>();
+builder.Services.AddScoped<BuildingPermitSeeder>();
+
+// Riksdagen lagkälla — hämtar SFS-lagtext från riksdagen.se
+builder.Services.AddHttpClient("Riksdagen", client =>
+{
+    var baseUrl = (builder.Configuration["Riksdagen:BaseUrl"] ?? "https://data.riksdagen.se")
+        .TrimEnd('/');
+    client.BaseAddress = new Uri(baseUrl);
+    client.Timeout = TimeSpan.FromSeconds(
+        builder.Configuration.GetValue<int>("Riksdagen:TimeoutSeconds", 60));
+    client.DefaultRequestHeaders.Add("Accept", "application/json");
+    client.DefaultRequestHeaders.Add("User-Agent", "ConstructAI/1.0");
+});
+
+builder.Services.AddScoped<ILawSourceProvider, RiksdagenLawSourceProvider>();
+builder.Services.AddScoped<LawIngestionService>();
 
 var app = builder.Build();
+
+// Startup seed — körs om BuildingPermitChatbot:SeedOnStartup är true
+if (builder.Configuration.GetValue<bool>("BuildingPermitChatbot:SeedOnStartup"))
+{
+    using var scope = app.Services.CreateScope();
+    var seeder = scope.ServiceProvider.GetRequiredService<BuildingPermitSeeder>();
+    await seeder.SeedAsync(force: false);
+}
 
 app.UseCors("Frontend");
 
