@@ -40,6 +40,8 @@ export interface Door3D {
   xRel: number;
   widthM: number;
   heightM: number;
+  /** Material-variant. Default "wood" (mörkt). Optional opt-in. */
+  material?: "wood" | "wood_light";
 }
 
 export interface Patio3D {
@@ -71,6 +73,45 @@ export interface Volume3D {
   facades: Record<string, Window3D[]>;
 }
 
+// ── Extended PBR / material enums (as const arrays for runtime validation) ───
+export const EXTERIOR_MATERIAL_KEYS = [
+  "white_plaster", "red_panel", "grey_render", "wood_dark", "beige_plaster",
+] as const;
+export type ExteriorMaterial = (typeof EXTERIOR_MATERIAL_KEYS)[number];
+
+export const ACCENT_MATERIAL_KEYS = [
+  "wood_vertical", "wood_horizontal", "stone_grey",
+] as const;
+export type AccentMaterial = (typeof ACCENT_MATERIAL_KEYS)[number];
+
+export const ROOF_MATERIAL_KEYS = [
+  "dark_metal", "red_tile", "black_tile", "concrete_grey",
+] as const;
+export type RoofMaterial = (typeof ROOF_MATERIAL_KEYS)[number];
+
+export const WINDOW_STYLE_KEYS = [
+  "modern_large", "traditional", "narrow_horizontal",
+] as const;
+export type WindowStyle = (typeof WINDOW_STYLE_KEYS)[number];
+
+export const GROUND_TYPE_KEYS = ["grass", "gravel", "mixed"] as const;
+export type GroundType = (typeof GROUND_TYPE_KEYS)[number];
+
+export const ENTRANCE_SIDE_KEYS = ["front", "back", "left", "right"] as const;
+export type EntranceSide = (typeof ENTRANCE_SIDE_KEYS)[number];
+
+export interface Entrance3D {
+  volumeIndex: number;
+  side: EntranceSide;
+  hasCanopy: boolean;
+}
+
+export interface Environment3D {
+  groundType: GroundType;
+  hasTrees: boolean;
+  treeCount?: number;
+}
+
 export interface HouseGeometry3D {
   building: Building3D;
   roof: Roof3D;
@@ -82,4 +123,22 @@ export interface HouseGeometry3D {
   door?: Door3D;
   patio?: Patio3D;
   meta: Meta3D;
+
+  // ── Extended fidelity fields (all optional for backward compat) ────────────
+  // Når dessa saknas härleder SpecResolver sensible defaults från hex-färger
+  // + facadeMaterial-strängen, så att äldre backend-output fortfarande renderas.
+  exteriorMaterial?: ExteriorMaterial;
+  accentMaterial?: AccentMaterial;
+  accentVolumeIndices?: number[];
+  roofMaterial?: RoofMaterial;
+  /** Lutning 25–50, default 35. Om både denna och roof.pitchDeg sätts vinner denna. */
+  roofPitchDegrees?: number;
+  windowStyle?: WindowStyle;
+  hasChimney?: boolean;
+  hasGutters?: boolean;
+  entrance?: Entrance3D;
+  environment?: Environment3D;
 }
+
+/** Bekvämligshetsalias för utvidgad HouseSpec — symmetri med briefens terminologi. */
+export type HouseSpec = HouseGeometry3D;

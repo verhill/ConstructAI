@@ -1,18 +1,7 @@
-import { useMemo, useState, lazy, Suspense, Component } from "react";
+import { useMemo, useState, lazy, Suspense, Component, useRef } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowLeftIcon,
-  ArrowPathIcon,
-  BoltIcon,
-  CubeIcon,
-  PhotoIcon,
-  SparklesIcon,
-  ArrowTopRightOnSquareIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from "@heroicons/react/24/outline";
-import { CheckCircleIcon } from "@heroicons/react/24/solid";
+import { motion, useReducedMotion } from "framer-motion";
 
 import type { FloorSvgLayoutMeta, FloorSvgLevel, FloorSvgRoomPanel } from "../domain/floorplan/floorPlanSvg";
 import FloorPlanPrompt from "../components/floorplan/floorPlanPrompt";
@@ -37,7 +26,7 @@ class Viewer3DErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="rounded-xl border border-red-500/20 bg-red-500/[0.05] px-4 py-3 text-sm text-red-300">
+        <div className="border border-clay/40 bg-clay/[0.05] px-4 py-3 text-sm text-clay-deep font-grotesk">
           3D-viewern kunde inte laddas: {this.state.message}
         </div>
       );
@@ -158,6 +147,129 @@ type GenerateFloorPlanResponse = {
   layoutMeta?: FloorSvgLayoutMeta | null;
 };
 
+/* ── Editorial helpers (mirrors HomePage) ───────────────────────────────── */
+const EASE = [0.16, 1, 0.3, 1] as const;
+
+const GRAIN =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E";
+
+function Kicker({ children, tone = "clay" }: { children: ReactNode; tone?: "clay" | "olive" | "ink" }) {
+  const cls =
+    tone === "olive"
+      ? "text-[oklch(0.45_0.07_95)]"
+      : tone === "ink"
+        ? "text-ink"
+        : "text-clay-deep";
+  return (
+    <div className={`font-grotesk text-[11px] font-semibold uppercase tracking-[0.22em] ${cls}`}>
+      {children}
+    </div>
+  );
+}
+
+function Reveal({
+  children,
+  delay = 0,
+  className,
+}: {
+  children: ReactNode;
+  delay?: number;
+  className?: string;
+}) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.div
+      className={className}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 16 }}
+      whileInView={reduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "-80px" }}
+      transition={{ duration: 0.6, delay, ease: EASE }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+function StepNumber({ n, tone = "clay" }: { n: string; tone?: "clay" | "olive" | "ink" }) {
+  const cls =
+    tone === "olive"
+      ? "text-[oklch(0.45_0.07_95)]/[0.18]"
+      : tone === "ink"
+        ? "text-ink/[0.10]"
+        : "text-clay-deep/[0.18]";
+  return (
+    <div
+      className={`font-display text-[clamp(3.6rem,7vw,5.6rem)] leading-none ${cls}`}
+      style={{ letterSpacing: "-0.03em" }}
+      aria-hidden="true"
+    >
+      {n}
+    </div>
+  );
+}
+
+function ArrowSm({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M4 12h14M12 5.5 18.5 12 12 18.5"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function Spinner({ tone = "clay", className = "h-5 w-5" }: { tone?: "clay" | "olive" | "ink"; className?: string }) {
+  const stroke =
+    tone === "olive"
+      ? "oklch(0.45 0.07 95)"
+      : tone === "ink"
+        ? "oklch(0.23 0.014 60)"
+        : "oklch(0.47 0.115 45)";
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={`animate-spin ${className}`} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" stroke={stroke} strokeOpacity="0.18" strokeWidth="2" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke={stroke} strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ContextCard({
+  imageUrl,
+  chips,
+  label,
+}: {
+  imageUrl: string;
+  chips: (string | null)[];
+  label: string;
+}) {
+  return (
+    <div className="mt-8 border-t border-line pt-6">
+      <div className="font-grotesk text-[10px] font-semibold uppercase tracking-[0.22em] text-faint">
+        {label}
+      </div>
+      <div className="mt-3 flex gap-4">
+        <div className="h-24 w-24 shrink-0 overflow-hidden border border-line bg-sand/60">
+          <img src={imageUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
+        </div>
+        <div className="flex flex-1 flex-wrap content-start gap-1.5">
+          {chips.filter((c): c is string => !!c).map((c) => (
+            <span
+              key={c}
+              className="border border-line bg-canvas px-2 py-0.5 font-grotesk text-[11px] text-ink-soft"
+            >
+              {c}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ConceptPage() {
   const [preset, setPreset] = useState<PresetKey>("scandi");
   const [prompt, setPrompt] = useState("");
@@ -184,6 +296,8 @@ export default function ConceptPage() {
   const [model3dData, setModel3dData] = useState<HouseGeometry3D | null>(null);
   const [model3dLoading, setModel3dLoading] = useState(false);
   const [model3dError, setModel3dError] = useState<string | null>(null);
+
+  const conceptSectionRef = useRef<HTMLDivElement | null>(null);
 
   const debugPrompt = useMemo(
     () => buildPromptPreview(prompt, preset, selectedHouseShape),
@@ -317,446 +431,417 @@ export default function ConceptPage() {
     }
   }
 
+  /* ── Render ──────────────────────────────────────────────────────────── */
   return (
-    <div className="min-h-screen bg-[#07090F] text-slate-100 overflow-x-hidden">
-
-      {/* ── BACKGROUND ─────────────────────────────────────────── */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,189,248,0.07),transparent)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_50%_50%_at_85%_40%,rgba(16,185,129,0.05),transparent)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_50%_50%_at_15%_85%,rgba(139,92,246,0.04),transparent)]" />
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,.012)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.012)_1px,transparent_1px)] bg-[size:72px_72px]" />
-      </div>
+    <div className="min-h-screen bg-canvas font-grotesk text-ink antialiased selection:bg-clay/30">
+      {/* Grain overlay */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-40 opacity-[0.04] mix-blend-multiply"
+        style={{ backgroundImage: `url("${GRAIN}")` }}
+      />
 
       {/* ── HEADER ──────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-50 border-b border-white/[0.05] bg-[#07090F]/85 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-
-          {/* Logo + breadcrumb */}
-          <div className="flex items-center gap-2.5">
-            <Link to="/" className="group flex items-center gap-2.5">
-              <div className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 shadow-[0_0_16px_rgba(56,189,248,0.35)] transition-shadow duration-200 group-hover:shadow-[0_0_22px_rgba(56,189,248,0.5)]">
-                <CubeIcon className="h-4 w-4 text-white" />
-              </div>
-              <span className="text-[15px] font-bold tracking-tight text-white">ConstructAI</span>
+      <header className="sticky top-0 z-30 border-b border-line bg-canvas/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1480px] items-center justify-between px-6 py-5 md:px-10">
+          <div className="flex items-baseline gap-3">
+            <Link to="/" className="font-display text-[1.35rem] tracking-[-0.01em] text-ink">
+              ConstructAI
             </Link>
-            <span className="text-white/20 select-none">/</span>
-            <span className="text-sm text-slate-500">Generera koncept</span>
+            <span className="text-ink/25 select-none">/</span>
+            <span className="font-grotesk text-[12px] uppercase tracking-[0.22em] text-faint">
+              Generera koncept
+            </span>
           </div>
 
-          {/* Back */}
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-sm font-medium text-slate-400 transition-all duration-150 hover:bg-white/[0.07] hover:text-slate-200"
+            className="group inline-flex items-center gap-2 border border-ink/15 bg-canvas px-4 py-2 font-grotesk text-[12px] font-semibold uppercase tracking-[0.18em] text-ink transition-colors duration-200 hover:border-clay-deep hover:text-clay-deep"
           >
-            <ArrowLeftIcon className="h-3.5 w-3.5" />
+            <ArrowSm className="h-3.5 w-3.5 rotate-180 transition-transform duration-300 group-hover:-translate-x-0.5" />
             Startsidan
           </Link>
         </div>
       </header>
 
-      {/* ── MAIN ────────────────────────────────────────────────── */}
-      <main className="relative mx-auto max-w-7xl px-6 py-10">
-
-        {/* Page intro */}
-        <div className="mb-10">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-sky-500/25 bg-sky-500/10 px-4 py-1.5">
-            <SparklesIcon className="h-3.5 w-3.5 text-sky-400" />
-            <span className="text-xs font-semibold tracking-widest text-sky-300 uppercase">AI-driven design</span>
-          </div>
-          <h1 className="text-3xl font-extrabold tracking-[-0.02em] text-white md:text-[40px]">
-            Generera ditt huskoncept
+      {/* ── HERO INTRO ──────────────────────────────────────────── */}
+      <section className="mx-auto max-w-[1480px] px-6 pt-16 pb-10 md:px-10 md:pt-24 md:pb-14">
+        <Reveal>
+          <Kicker>AI-driven design</Kicker>
+        </Reveal>
+        <Reveal delay={0.05}>
+          <h1
+            className="mt-5 font-display text-[clamp(2.5rem,5.4vw,4.4rem)] leading-[1.02] text-ink"
+            style={{ letterSpacing: "-0.02em" }}
+          >
+            Generera <span className="italic text-clay-deep">ditt</span> huskoncept
           </h1>
-          <p className="mt-2 max-w-lg text-slate-400 leading-relaxed">
-            Välj husform och stil, beskriv ditt hus — AI genererar en konceptbild och interaktiv planlösning.
+        </Reveal>
+        <Reveal delay={0.1}>
+          <p className="mt-6 max-w-xl font-grotesk text-[1.05rem] leading-[1.65] text-ink-soft">
+            Välj husform och stil, beskriv ditt hus — sedan tar AI över. Konceptbild, planlösning och 3D-modell, i ett enda redaktionellt flöde.
           </p>
-        </div>
+        </Reveal>
+      </section>
 
-        <div className="grid gap-6 lg:grid-cols-[440px_1fr] xl:grid-cols-[480px_1fr]">
+      {/* ── KONTROLLER (Steg 01-rad) ─────────────────────────────── */}
+      <section className="border-t border-line">
+        <div className="mx-auto max-w-[1480px] px-6 py-12 md:px-10 md:py-16">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[0.72fr_1.28fr] lg:gap-24 xl:gap-32">
+            {/* Vänster: rubrik + husform */}
+            <div>
+              <Reveal>
+                <StepNumber n="01" tone="clay" />
+              </Reveal>
+              <Reveal delay={0.05}>
+                <Kicker>Koncept</Kicker>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <h2
+                  className="mt-3 font-display text-[clamp(1.7rem,2.6vw,2.3rem)] leading-[1.1] text-ink"
+                  style={{ letterSpacing: "-0.015em" }}
+                >
+                  Forma <span className="italic text-clay-deep">grunden</span> till huset
+                </h2>
+              </Reveal>
+              <Reveal delay={0.15}>
+                <p className="mt-5 max-w-md font-grotesk text-[15px] leading-[1.6] text-ink-soft">
+                  Husform och arkitekturstil avgör massan och karaktären. Beskrivningen ger AI:n detaljerna — mått, våningar, taktyp, ljus och materialönskemål.
+                </p>
+              </Reveal>
 
-          {/* ─── LEFT COLUMN: CONTROLS ─── */}
-          <div className="space-y-4 lg:sticky lg:top-[72px] lg:self-start">
-
-            {/* Step 1: House shape */}
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-6">
-              <div className="mb-5 flex items-center gap-3">
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-[11px] font-extrabold text-sky-400">
-                  1
+              {/* Husform — visuell ankarvälja, parad med rubriken */}
+              <Reveal delay={0.2} className="mt-10">
+                <div className="mb-4 flex items-end justify-between">
+                  <Kicker>Husform</Kicker>
+                  {!selectedHouseShape && (
+                    <span className="font-grotesk text-[11px] text-clay-deep">Välj en form</span>
+                  )}
                 </div>
-                <div>
-                  <div className="text-sm font-bold text-white">Välj husform</div>
-                  <div className="text-xs text-slate-500">Bestämmer husets grundplatta och silhuett</div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                {(Object.keys(HOUSE_SHAPES) as HouseShapeKey[]).map((key) => {
-                  const shape = HOUSE_SHAPES[key];
-                  const active = selectedHouseShape === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setSelectedHouseShape(key)}
-                      className={[
-                        "group relative overflow-hidden rounded-xl border text-left transition-all duration-200",
-                        active
-                          ? "border-sky-500/40 bg-sky-500/[0.07] shadow-[0_0_24px_rgba(14,165,233,0.12)]"
-                          : "border-white/[0.07] bg-white/[0.02] hover:border-white/[0.13] hover:bg-white/[0.04]",
-                      ].join(" ")}
-                      aria-pressed={active}
-                    >
-                      {active && (
-                        <div className="absolute right-2 top-2 z-10">
-                          <CheckCircleIcon className="h-4 w-4 text-sky-400" />
+                <div className="grid grid-cols-2 gap-3">
+                  {(Object.keys(HOUSE_SHAPES) as HouseShapeKey[]).map((key) => {
+                    const shape = HOUSE_SHAPES[key];
+                    const active = selectedHouseShape === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setSelectedHouseShape(key)}
+                        aria-pressed={active}
+                        className={[
+                          "group relative overflow-hidden border text-left transition-all duration-200",
+                          active
+                            ? "border-clay-deep bg-clay/[0.06] shadow-panel-sm"
+                            : "border-line bg-paper hover:border-ink/30",
+                        ].join(" ")}
+                      >
+                        <div className="h-[96px] w-full overflow-hidden bg-sand/60">
+                          <img
+                            src={shape.imageSrc}
+                            alt={`Husform: ${shape.label}`}
+                            className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
                         </div>
-                      )}
-                      <div className="h-[72px] w-full overflow-hidden bg-slate-950/50">
-                        <img
-                          src={shape.imageSrc}
-                          alt={`Husform: ${shape.label}`}
-                          className="h-full w-full object-contain p-2 transition-transform duration-200 group-hover:scale-105"
-                          loading="lazy"
-                        />
-                      </div>
-                      <div className="px-3 pb-3 pt-2">
-                        <div className={`text-sm font-semibold ${active ? "text-sky-200" : "text-slate-200"}`}>
-                          {shape.label}
+                        <div className="px-3 py-2.5">
+                          <div
+                            className={`font-display text-[15px] leading-tight ${active ? "text-clay-deep" : "text-ink"}`}
+                          >
+                            {shape.label}
+                          </div>
+                          <div className="mt-0.5 font-grotesk text-[11px] text-faint">{shape.shortHint}</div>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-slate-500">{shape.shortHint}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {!selectedHouseShape && (
-                <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/[0.04] px-3 py-2">
-                  <span className="text-xs text-amber-400/80">Välj en husform för att fortsätta</span>
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </Reveal>
             </div>
 
-            {/* Step 2: Style preset */}
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-6">
-              <div className="mb-5 flex items-center gap-3">
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-[11px] font-extrabold text-sky-400">
-                  2
+            {/* Höger: kontroller */}
+            <Reveal delay={0.1} className="space-y-10">
+              {/* Arkitekturstil */}
+              <div>
+                <div className="mb-4">
+                  <Kicker>Arkitekturstil</Kicker>
                 </div>
-                <div>
-                  <div className="text-sm font-bold text-white">Arkitekturstil</div>
-                  <div className="text-xs text-slate-500">Styr husets karaktär och materialval</div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                {(Object.keys(PRESETS) as PresetKey[]).map((key) => {
-                  const active = preset === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setPreset(key)}
-                      className={[
-                        "rounded-xl border px-4 py-3 text-left transition-all duration-150",
-                        active
-                          ? "border-sky-500/40 bg-sky-500/10 shadow-[0_0_14px_rgba(14,165,233,0.1)]"
-                          : "border-white/[0.07] bg-white/[0.02] hover:border-white/[0.12] hover:bg-white/[0.04]",
-                      ].join(" ")}
-                    >
-                      <div className={`text-sm font-semibold ${active ? "text-sky-200" : "text-slate-200"}`}>
-                        {PRESETS[key].label}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">{PRESETS[key].description}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Step 3: Description */}
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-6">
-              <div className="mb-5 flex items-center gap-3">
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-[11px] font-extrabold text-sky-400">
-                  3
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-white">Beskriv huset</div>
-                  <div className="text-xs text-slate-500">Ange mått, våningar, tak och önskemål</div>
+                <div className="grid grid-cols-2 gap-3">
+                  {(Object.keys(PRESETS) as PresetKey[]).map((key) => {
+                    const active = preset === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setPreset(key)}
+                        className={[
+                          "border px-4 py-3 text-left transition-all duration-200",
+                          active
+                            ? "border-clay-deep bg-clay/[0.06]"
+                            : "border-line bg-paper hover:border-ink/30",
+                        ].join(" ")}
+                      >
+                        <div
+                          className={`font-display text-[15px] leading-tight ${active ? "text-clay-deep" : "text-ink"}`}
+                        >
+                          {PRESETS[key].label}
+                        </div>
+                        <div className="mt-0.5 font-grotesk text-[11px] text-faint">
+                          {PRESETS[key].description}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <textarea
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                rows={5}
-                placeholder="Ex: 2 våningar, 12×8m, sadeltak, stor balkong på framsidan, stora fönster mot söder..."
-                className="w-full resize-none rounded-xl border border-white/[0.08] bg-slate-950/60 p-4 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors duration-150 focus:border-sky-500/40 focus:bg-slate-950/80"
-              />
-              <div className="mt-2 flex items-center justify-between">
-                <div className="text-[11px] text-slate-600">Mått · våningar · taktyp · önskemål</div>
-                <div className={`text-[11px] tabular-nums ${prompt.trim().length < 10 ? "text-slate-600" : "text-slate-400"}`}>
-                  {prompt.length} tecken
+              {/* Beskriv huset */}
+              <div>
+                <div className="mb-4">
+                  <Kicker>Beskriv huset</Kicker>
+                </div>
+                <textarea
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  rows={5}
+                  placeholder="Ex: 2 våningar, 12×8m, sadeltak, stor balkong på framsidan, stora fönster mot söder…"
+                  className="w-full resize-none border border-line bg-paper p-4 font-grotesk text-[14px] leading-[1.55] text-ink placeholder:text-faint outline-none transition-colors duration-200 focus:border-clay-deep"
+                />
+                <div className="mt-2 flex items-center justify-between">
+                  <span className="font-grotesk text-[11px] text-faint">
+                    Mått · våningar · taktyp · önskemål
+                  </span>
+                  <span
+                    className={`font-grotesk text-[11px] tabular-nums ${prompt.trim().length < 10 ? "text-clay-deep" : "text-faint"}`}
+                  >
+                    {prompt.length} tecken
+                  </span>
                 </div>
               </div>
-            </div>
 
-            {/* Image format */}
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-5">
-              <div className="mb-3 text-sm font-bold text-white">Bildformat</div>
-              <div className="grid grid-cols-3 gap-2">
-                {IMAGE_SIZES.map((opt) => {
-                  const active = size === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setSize(opt.value)}
-                      className={[
-                        "rounded-xl border px-3 py-2.5 text-center transition-all duration-150",
-                        active
-                          ? "border-sky-500/40 bg-sky-500/10 text-sky-200"
-                          : "border-white/[0.07] bg-white/[0.02] text-slate-400 hover:border-white/[0.12] hover:bg-white/[0.04]",
-                      ].join(" ")}
-                    >
-                      <div className="text-xs font-semibold">{opt.label}</div>
-                      <div className="mt-0.5 font-mono text-[10px] text-slate-500">{opt.ratio}</div>
-                    </button>
-                  );
-                })}
+              {/* Bildformat */}
+              <div>
+                <div className="mb-4">
+                  <Kicker>Bildformat</Kicker>
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  {IMAGE_SIZES.map((opt) => {
+                    const active = size === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setSize(opt.value)}
+                        className={[
+                          "border px-3 py-3 text-center transition-all duration-200",
+                          active
+                            ? "border-clay-deep bg-clay/[0.06] text-clay-deep"
+                            : "border-line bg-paper text-ink hover:border-ink/30",
+                        ].join(" ")}
+                      >
+                        <div className="font-display text-[14px] leading-tight">{opt.label}</div>
+                        <div className="mt-0.5 font-grotesk text-[10px] text-faint">{opt.ratio}</div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
 
-            {/* Generate CTA */}
-            <button
-              type="button"
-              onClick={generate}
-              disabled={!canGenerate}
-              className="group w-full overflow-hidden rounded-xl bg-sky-500 px-6 py-3.5 text-sm font-bold text-white shadow-[0_0_28px_rgba(14,165,233,0.35)] transition-all duration-200 hover:bg-sky-400 hover:shadow-[0_0_40px_rgba(14,165,233,0.5)] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
-            >
-              <span className="flex items-center justify-center gap-2">
-                {loading ? (
-                  <>
-                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                    Genererar konceptbild…
-                  </>
-                ) : (
-                  <>
-                    <SparklesIcon className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
-                    Generera konceptbild
-                  </>
+              {/* Generera CTA */}
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={generate}
+                  disabled={!canGenerate}
+                  className="group inline-flex w-full items-center justify-center gap-2.5 bg-ink px-7 py-4 font-grotesk text-[13px] font-semibold uppercase tracking-[0.2em] text-canvas transition-colors duration-200 hover:bg-clay-deep disabled:cursor-not-allowed disabled:bg-ink/40 sm:w-auto"
+                >
+                  {loading ? (
+                    <>
+                      <Spinner tone="ink" className="h-4 w-4" />
+                      <span>Genererar konceptbild…</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Generera konceptbild</span>
+                      <ArrowSm className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                    </>
+                  )}
+                </button>
+                {error && (
+                  <div className="mt-4 border border-clay/40 bg-clay/[0.06] px-4 py-3 font-grotesk text-[13px] text-clay-deep">
+                    {error}
+                  </div>
                 )}
-              </span>
-            </button>
-
-            {/* Error */}
-            {error && (
-              <div className="rounded-xl border border-red-500/20 bg-red-500/[0.05] px-4 py-3 text-sm text-red-300">
-                {error}
               </div>
-            )}
-
-            {/* Debug (collapsed by default) */}
-            <details className="group rounded-xl border border-white/[0.04] bg-white/[0.015] p-4">
-              <summary className="cursor-pointer text-[11px] text-slate-700 transition-colors hover:text-slate-500 select-none">
-                Debug / Prompt preview
-              </summary>
-              <div className="mt-3 space-y-3">
-                <div>
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">UI preview</div>
-                  <pre className="whitespace-pre-wrap text-[10px] leading-relaxed text-slate-600">{debugPrompt}</pre>
-                </div>
-                <div>
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">Server basePrompt</div>
-                  <pre className="whitespace-pre-wrap text-[10px] leading-relaxed text-slate-600">{serverPrompt ?? "—"}</pre>
-                </div>
-                <div>
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">Refined prompt (pre gpt-image-1)</div>
-                  <pre className="whitespace-pre-wrap text-[10px] leading-relaxed text-slate-600">{serverRefinedPrompt ?? "—"}</pre>
-                </div>
-                <div>
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">Prompt sent to gpt-image-1</div>
-                  <pre className="whitespace-pre-wrap text-[10px] leading-relaxed text-slate-600">{serverImagePromptUsed ?? "—"}</pre>
-                </div>
-                <div className="rounded-lg border border-white/[0.04] bg-black/10 p-2">
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">Image debug</div>
-                  <div className="text-[10px] leading-relaxed text-slate-600">
-                    refiner: {serverImageDebug?.promptRefinerEnabled ? "on" : "off"} / {serverImageDebug?.promptRefinerApplied ? "applied" : "fallback"} ({serverImageDebug?.promptRefinerModel ?? "—"})
-                  </div>
-                  <div className="text-[10px] leading-relaxed text-slate-600">
-                    vision: {serverImageDebug?.footprintVisionEnabled ? "on" : "off"} / {serverImageDebug?.footprintVisionApplied ? "applied" : "fallback"} ({serverImageDebug?.footprintVisionModel ?? "—"})
-                  </div>
-                  {serverImageDebug?.promptRefinerError && (
-                    <div className="mt-1 text-[10px] text-amber-400/80">
-                      refiner error: {serverImageDebug.promptRefinerError}
-                    </div>
-                  )}
-                  {serverImageDebug?.footprintVisionError && (
-                    <div className="mt-1 text-[10px] text-amber-400/80">
-                      vision error: {serverImageDebug.footprintVisionError}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">Footprint analysis JSON</div>
-                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[10px] leading-relaxed text-slate-600">
-                    {serverImageDebug?.footprintAnalysisJson ?? "—"}
-                  </pre>
-                </div>
-                <div className="text-[10px] text-slate-700">
-                  conceptPublicId: <span className="text-slate-500">{conceptRef ?? "—"}</span>
-                </div>
-              </div>
-            </details>
+            </Reveal>
           </div>
+        </div>
+      </section>
 
-          {/* ─── RIGHT COLUMN: OUTPUT ─── */}
-          <div className="space-y-6">
-
-            {/* ── Concept image card ── */}
-            <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.025]">
-
-              {/* Card header */}
-              <div className="flex items-center justify-between border-b border-white/[0.05] px-6 py-4">
-                <div>
-                  <div className="text-sm font-bold text-white">Konceptbild</div>
-                  <div className="mt-0.5 text-xs text-slate-500">AI-genererad exteriörvisualisering</div>
-                </div>
-                {imageUrl && (
+      {/* ── KONCEPTBILD ───────────────────────────────────────── */}
+      <section ref={conceptSectionRef} className="border-t border-line bg-sand/30">
+        <div className="mx-auto max-w-[1480px] px-6 py-16 md:px-10 md:py-20">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[0.72fr_1.28fr] lg:gap-24 xl:gap-32">
+            <div className="lg:sticky lg:top-28 lg:self-start">
+              <Reveal>
+                <StepNumber n="02" tone="clay" />
+              </Reveal>
+              <Reveal delay={0.05}>
+                <Kicker>Konceptbild</Kicker>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <h2
+                  className="mt-3 font-display text-[clamp(1.7rem,2.6vw,2.3rem)] leading-[1.1] text-ink"
+                  style={{ letterSpacing: "-0.015em" }}
+                >
+                  En <span className="italic text-clay-deep">exteriörvision</span> på 30 sekunder
+                </h2>
+              </Reveal>
+              <Reveal delay={0.15}>
+                <p className="mt-5 max-w-md font-grotesk text-[15px] leading-[1.6] text-ink-soft">
+                  Renderingen visar massa, taklinje och fasaduttryck. Använd den som referens för planlösning och 3D-modell i nästa steg.
+                </p>
+              </Reveal>
+              {imageUrl && (
+                <Reveal delay={0.2}>
                   <a
                     href={imageUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-400 transition-all duration-150 hover:bg-white/[0.07] hover:text-slate-200"
+                    className="mt-6 inline-flex items-center gap-2 border border-ink/15 bg-canvas px-4 py-2 font-grotesk text-[12px] font-semibold uppercase tracking-[0.18em] text-ink transition-colors duration-200 hover:border-clay-deep hover:text-clay-deep"
                   >
-                    <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
                     Öppna original
+                    <ArrowSm className="h-3.5 w-3.5 -rotate-45" />
                   </a>
-                )}
-              </div>
-
-              {/* Image area */}
-              {loading ? (
-                <div className="relative flex min-h-[320px] items-center justify-center bg-slate-950/60">
-                  <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-sky-950/30 via-[#07090F]/60 to-blue-950/30" />
-                  <div className="relative flex flex-col items-center gap-4 text-center px-8">
-                    <div className="relative">
-                      <div className="h-14 w-14 rounded-2xl border border-sky-500/20 bg-sky-500/[0.06] flex items-center justify-center">
-                        <ArrowPathIcon className="h-6 w-6 animate-spin text-sky-500/70" />
-                      </div>
-                      <div className="absolute -inset-2 rounded-3xl bg-sky-500/5 blur-xl animate-pulse" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-slate-300">AI genererar din konceptbild</div>
-                      <div className="mt-1 text-xs text-slate-500">Vanligtvis 15–30 sekunder</div>
-                    </div>
-                    <div className="flex gap-1.5">
-                      <div className="h-1.5 w-1.5 rounded-full bg-sky-500/40 animate-pulse [animation-delay:0ms]" />
-                      <div className="h-1.5 w-1.5 rounded-full bg-sky-500/40 animate-pulse [animation-delay:200ms]" />
-                      <div className="h-1.5 w-1.5 rounded-full bg-sky-500/40 animate-pulse [animation-delay:400ms]" />
-                    </div>
-                  </div>
-                </div>
-              ) : imageUrl ? (
-                <div className="relative">
-                  <img
-                    src={imageUrl}
-                    alt="Huskoncept"
-                    className="w-full object-cover max-h-[540px]"
-                  />
-                  {/* Overlay metadata bar */}
-                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-[#07090F]/90 via-[#07090F]/40 to-transparent px-5 py-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <div className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
-                        <span className="text-xs font-medium text-slate-300">Genererad</span>
-                      </div>
-                      <span className="text-white/15">·</span>
-                      <span className="rounded-full border border-white/[0.08] bg-white/[0.05] px-2 py-0.5 text-[11px] text-slate-400">
-                        {PRESETS[preset].label}
-                      </span>
-                      {selectedHouseShape && (
-                        <span className="rounded-full border border-white/[0.08] bg-white/[0.05] px-2 py-0.5 text-[11px] text-slate-400">
-                          {HOUSE_SHAPES[selectedHouseShape].label}
-                        </span>
-                      )}
-                      <span className="rounded-full border border-white/[0.08] bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-slate-400">
-                        {activeSize.ratio}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                /* Empty state */
-                <div className="flex flex-col items-center justify-center gap-5 py-24 text-center">
-                  <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl border border-white/[0.07] bg-white/[0.02]">
-                    <PhotoIcon className="h-10 w-10 text-slate-700" />
-                    <div className="absolute -inset-3 rounded-3xl bg-white/[0.01] blur-xl" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-slate-500">Ingen bild genererad ännu</div>
-                    <div className="mt-1.5 text-xs text-slate-700 max-w-xs">
-                      Konfigurera ditt hus i panelen till vänster och klicka på knappen för att generera.
-                    </div>
-                  </div>
-                  {/* Visual steps hint */}
-                  <div className="flex items-center gap-2 text-xs text-slate-700">
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/[0.03] border border-white/[0.05] text-[10px] font-bold">1</span>
-                    <span>Husform</span>
-                    <span className="text-white/10">→</span>
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/[0.03] border border-white/[0.05] text-[10px] font-bold">2</span>
-                    <span>Stil</span>
-                    <span className="text-white/10">→</span>
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/[0.03] border border-white/[0.05] text-[10px] font-bold">3</span>
-                    <span>Beskrivning</span>
-                  </div>
-                </div>
+                </Reveal>
               )}
             </div>
 
-            {/* ── Floor plan card — unlocked after concept generated ── */}
-            {conceptRef ? (
-              <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.025]">
-
-                {/* Card header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] px-6 py-4">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <div className="text-sm font-bold text-white">Planlösning</div>
-                      <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-emerald-400">
-                        Nästa steg
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-xs text-slate-500">
-                      Interaktiv planlösning baserad på konceptet
+            <Reveal delay={0.1}>
+              <div className="overflow-hidden border border-line bg-canvas shadow-panel">
+                {loading ? (
+                  <div className="relative flex min-h-[360px] items-center justify-center bg-sand/50">
+                    <div className="flex flex-col items-center gap-5 px-8 text-center">
+                      <Spinner tone="clay" className="h-9 w-9" />
+                      <div>
+                        <div className="font-display text-[18px] text-ink">AI genererar din konceptbild</div>
+                        <div className="mt-1 font-grotesk text-[12px] text-faint">Vanligtvis 15–30 sekunder</div>
+                      </div>
                     </div>
                   </div>
-
-                  {floorPlanSvg && floorPlanSvg.length > 0 && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSvgRotation((r) => (r - 90 + 360) % 360)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-400 transition-all duration-150 hover:bg-white/[0.07] hover:text-slate-200"
-                        title="Rotera vänster"
-                      >
-                        <ChevronLeftIcon className="h-3.5 w-3.5" />
-                        Rotera
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSvgRotation((r) => (r + 90) % 360)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-400 transition-all duration-150 hover:bg-white/[0.07] hover:text-slate-200"
-                        title="Rotera höger"
-                      >
-                        Rotera
-                        <ChevronRightIcon className="h-3.5 w-3.5" />
-                      </button>
+                ) : imageUrl ? (
+                  <div className="relative">
+                    <img src={imageUrl} alt="Huskoncept" className="w-full object-cover max-h-[560px]" />
+                    <div className="border-t border-line bg-canvas px-5 py-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-grotesk text-[11px] uppercase tracking-[0.18em] text-clay-deep">
+                          <span className="h-1.5 w-1.5 rounded-full bg-clay-deep" />
+                          Genererad
+                        </span>
+                        <span className="text-ink/20">·</span>
+                        <span className="border border-line bg-paper px-2.5 py-0.5 font-grotesk text-[11px] text-ink-soft">
+                          {PRESETS[preset].label}
+                        </span>
+                        {selectedHouseShape && (
+                          <span className="border border-line bg-paper px-2.5 py-0.5 font-grotesk text-[11px] text-ink-soft">
+                            {HOUSE_SHAPES[selectedHouseShape].label}
+                          </span>
+                        )}
+                        <span className="border border-line bg-paper px-2.5 py-0.5 font-mono text-[11px] text-ink-soft">
+                          {activeSize.ratio}
+                        </span>
+                      </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-6 px-8 py-24 text-center">
+                    <div className="font-display text-[22px] italic text-ink-soft">
+                      Ingen bild genererad <span className="not-italic">—</span> ännu
+                    </div>
+                    <p className="max-w-xs font-grotesk text-[13px] leading-[1.6] text-faint">
+                      Konfigurera ditt hus ovan och tryck på <span className="text-ink-soft">Generera konceptbild</span>.
+                    </p>
+                    <div className="mt-2 flex items-center gap-3 font-grotesk text-[11px] uppercase tracking-[0.2em] text-faint">
+                      <span>Husform</span>
+                      <ArrowSm className="h-3 w-3" />
+                      <span>Stil</span>
+                      <ArrowSm className="h-3 w-3" />
+                      <span>Beskrivning</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </Reveal>
+          </div>
+        </div>
+      </section>
 
-                <div className="space-y-5 p-6">
+      {/* ── PLANLÖSNING ───────────────────────────────────────── */}
+      <section className="border-t border-line">
+        <div className="mx-auto max-w-[1480px] px-6 py-16 md:px-10 md:py-20">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[0.72fr_1.28fr] lg:gap-24 xl:gap-32">
+            <div className="lg:sticky lg:top-28 lg:self-start">
+              <Reveal>
+                <StepNumber n="03" tone="olive" />
+              </Reveal>
+              <Reveal delay={0.05}>
+                <Kicker tone="olive">Planlösning</Kicker>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <h2
+                  className="mt-3 font-display text-[clamp(1.7rem,2.6vw,2.3rem)] leading-[1.1] text-ink"
+                  style={{ letterSpacing: "-0.015em" }}
+                >
+                  Rum, mått och <span className="italic text-[oklch(0.45_0.07_95)]">flöde</span>
+                </h2>
+              </Reveal>
+              <Reveal delay={0.15}>
+                <p className="mt-5 max-w-md font-grotesk text-[15px] leading-[1.6] text-ink-soft">
+                  En interaktiv planlösning härledd från konceptet. Rotera, läs av rumsdata och se ytor — eller justera prompten för en ny variant.
+                </p>
+              </Reveal>
+              {conceptRef && floorPlanSvg && floorPlanSvg.length > 0 && (
+                <Reveal delay={0.2}>
+                  <div className="mt-6 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSvgRotation((r) => (r - 90 + 360) % 360)}
+                      className="inline-flex items-center gap-1.5 border border-ink/15 bg-canvas px-3 py-2 font-grotesk text-[11px] font-semibold uppercase tracking-[0.18em] text-ink transition-colors duration-200 hover:border-[oklch(0.45_0.07_95)] hover:text-[oklch(0.45_0.07_95)]"
+                      title="Rotera vänster"
+                    >
+                      <ArrowSm className="h-3 w-3 rotate-180" />
+                      Rotera
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSvgRotation((r) => (r + 90) % 360)}
+                      className="inline-flex items-center gap-1.5 border border-ink/15 bg-canvas px-3 py-2 font-grotesk text-[11px] font-semibold uppercase tracking-[0.18em] text-ink transition-colors duration-200 hover:border-[oklch(0.45_0.07_95)] hover:text-[oklch(0.45_0.07_95)]"
+                      title="Rotera höger"
+                    >
+                      Rotera
+                      <ArrowSm className="h-3 w-3" />
+                    </button>
+                  </div>
+                </Reveal>
+              )}
+
+              {imageUrl && (
+                <Reveal delay={0.25}>
+                  <ContextCard
+                    imageUrl={imageUrl}
+                    chips={[
+                      PRESETS[preset].label,
+                      selectedHouseShape ? HOUSE_SHAPES[selectedHouseShape].label : null,
+                      activeSize.ratio,
+                    ]}
+                    label="Baserat på konceptet"
+                  />
+                </Reveal>
+              )}
+            </div>
+
+            <Reveal delay={0.1}>
+              {conceptRef ? (
+                <div className="space-y-6 border border-line bg-canvas p-6 shadow-panel-sm md:p-8">
                   <FloorPlanPrompt
                     disabled={!conceptRef}
                     loading={planLoading}
@@ -764,144 +849,180 @@ export default function ConceptPage() {
                     onGenerate={(args) => generateFloorPlan(args)}
                   />
 
-                  <FloorPlanViewer
-                    svgFloors={floorPlanSvg}
-                    roomData={floorPlanRoomData}
-                    layoutMeta={floorPlanLayoutMeta}
-                    rotation={svgRotation}
-                    heightPx={420}
+                  {planLoading ? (
+                    <div className="flex min-h-[420px] items-center justify-center border border-line bg-sand/40">
+                      <div className="flex flex-col items-center gap-4 px-8 text-center">
+                        <Spinner tone="olive" className="h-9 w-9" />
+                        <div className="font-display text-[18px] text-ink">AI genererar din planlösning</div>
+                        <div className="font-grotesk text-[12px] text-faint">Vanligtvis 20–40 sekunder</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <FloorPlanViewer
+                      svgFloors={floorPlanSvg}
+                      roomData={floorPlanRoomData}
+                      layoutMeta={floorPlanLayoutMeta}
+                      rotation={svgRotation}
+                      heightPx={420}
+                    />
+                  )}
+                </div>
+              ) : (
+                <div className="border border-dashed border-line bg-sand/40 p-8">
+                  <div className="font-display text-[18px] italic text-ink-soft">Planlösning låses upp</div>
+                  <p className="mt-2 max-w-md font-grotesk text-[13px] leading-[1.6] text-faint">
+                    Generera en konceptbild först — sedan kan AI bygga en interaktiv planlösning med rumsdata, ytor och detaljer.
+                  </p>
+                </div>
+              )}
+            </Reveal>
+          </div>
+        </div>
+      </section>
+
+      {/* ── 3D-MODELL ─────────────────────────────────────────── */}
+      <section className="border-t border-line bg-sand/30">
+        <div className="mx-auto max-w-[1480px] px-6 py-16 md:px-10 md:py-20">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[0.72fr_1.28fr] lg:gap-24 xl:gap-32">
+            <div className="lg:sticky lg:top-28 lg:self-start">
+              <Reveal>
+                <StepNumber n="04" tone="ink" />
+              </Reveal>
+              <Reveal delay={0.05}>
+                <Kicker tone="ink">3D-modell</Kicker>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <h2
+                  className="mt-3 font-display text-[clamp(1.7rem,2.6vw,2.3rem)] leading-[1.1] text-ink"
+                  style={{ letterSpacing: "-0.015em" }}
+                >
+                  Huset i <span className="italic">tre dimensioner</span>
+                </h2>
+              </Reveal>
+              <Reveal delay={0.15}>
+                <p className="mt-5 max-w-md font-grotesk text-[15px] leading-[1.6] text-ink-soft">
+                  AI analyserar massan och bygger en interaktiv 3D-volym med tak, fasad och färgsättning härledd från konceptet.
+                </p>
+              </Reveal>
+              {model3dData && (
+                <Reveal delay={0.2}>
+                  <p className="mt-6 font-grotesk text-[11px] uppercase tracking-[0.2em] text-faint">
+                    Dra för att rotera · Scroll för zoom · Högerklick för pan
+                  </p>
+                </Reveal>
+              )}
+
+              {imageUrl && (
+                <Reveal delay={0.25}>
+                  <ContextCard
+                    imageUrl={imageUrl}
+                    chips={[
+                      PRESETS[preset].label,
+                      selectedHouseShape ? HOUSE_SHAPES[selectedHouseShape].label : null,
+                      floorPlanLayoutMeta?.subtitle ?? null,
+                    ]}
+                    label="Baserat på konceptet"
                   />
-                </div>
-              </div>
-            ) : (
-              /* Locked state hint */
-              <div className="rounded-2xl border border-dashed border-white/[0.06] p-6">
-                <div className="flex items-start gap-4">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.06] bg-white/[0.02]">
-                    <BoltIcon className="h-4 w-4 text-slate-600" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-slate-600">Planlösning låses upp</div>
-                    <div className="mt-1 text-xs leading-relaxed text-slate-700">
-                      Generera en konceptbild för att sedan skapa en interaktiv planlösning med rumsdata, ytor och detaljer.
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+                </Reveal>
+              )}
+            </div>
 
-            {/* ── 3D-modell card — unlocked after floor plan generated ── */}
-            {floorPlanSvg && floorPlanSvg.length > 0 ? (
-              <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.025]">
-
-                {/* Card header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] px-6 py-4">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <div className="text-sm font-bold text-white">3D-modell</div>
-                      <span className="rounded-full border border-violet-500/25 bg-violet-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-violet-400">
-                        Steg 3
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-xs text-slate-500">
-                      Interaktiv 3D-modell baserad på konceptbilden
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-4 p-6">
-                  {/* Generate button */}
+            <Reveal delay={0.1}>
+              {floorPlanSvg && floorPlanSvg.length > 0 ? (
+                <div className="space-y-5 border border-line bg-canvas p-6 shadow-panel-sm md:p-8">
                   {!model3dData && (
                     <button
                       type="button"
                       onClick={generate3DModel}
                       disabled={model3dLoading}
-                      className="group w-full overflow-hidden rounded-xl border border-violet-500/30 bg-violet-500/10 px-6 py-3.5 text-sm font-bold text-violet-300 shadow-[0_0_20px_rgba(139,92,246,0.15)] transition-all duration-200 hover:bg-violet-500/20 hover:border-violet-500/50 hover:shadow-[0_0_30px_rgba(139,92,246,0.25)] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="group inline-flex w-full items-center justify-center gap-2.5 bg-ink px-7 py-4 font-grotesk text-[13px] font-semibold uppercase tracking-[0.2em] text-canvas transition-colors duration-200 hover:bg-clay-deep disabled:cursor-not-allowed disabled:bg-ink/40"
                     >
-                      <span className="flex items-center justify-center gap-2">
-                        {model3dLoading ? (
-                          <>
-                            <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                            Genererar 3D-modell…
-                          </>
-                        ) : (
-                          <>
-                            <CubeIcon className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
-                            Generera 3D-modell
-                          </>
-                        )}
-                      </span>
+                      {model3dLoading ? (
+                        <>
+                          <Spinner tone="ink" className="h-4 w-4" />
+                          <span>Genererar 3D-modell…</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Generera 3D-modell</span>
+                          <ArrowSm className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                        </>
+                      )}
                     </button>
                   )}
 
-                  {/* Loading state */}
                   {model3dLoading && (
-                    <div className="relative flex min-h-[200px] items-center justify-center rounded-xl bg-slate-950/60">
-                      <div className="absolute inset-0 animate-pulse rounded-xl bg-gradient-to-br from-violet-950/30 via-[#07090F]/60 to-purple-950/30" />
-                      <div className="relative flex flex-col items-center gap-3 text-center px-8">
-                        <div className="h-12 w-12 rounded-xl border border-violet-500/20 bg-violet-500/[0.06] flex items-center justify-center">
-                          <ArrowPathIcon className="h-5 w-5 animate-spin text-violet-500/70" />
-                        </div>
-                        <div className="text-sm font-semibold text-slate-300">AI analyserar husgeometrin</div>
-                        <div className="text-xs text-slate-500">Vanligtvis 10–20 sekunder</div>
+                    <div className="flex min-h-[220px] items-center justify-center border border-line bg-sand/40">
+                      <div className="flex flex-col items-center gap-4 px-8 text-center">
+                        <Spinner tone="ink" className="h-8 w-8" />
+                        <div className="font-display text-[17px] text-ink">AI analyserar husgeometrin</div>
+                        <div className="font-grotesk text-[12px] text-faint">Vanligtvis 10–20 sekunder</div>
                       </div>
                     </div>
                   )}
 
-                  {/* Error */}
                   {model3dError && (
-                    <div className="rounded-xl border border-red-500/20 bg-red-500/[0.05] px-4 py-3 text-sm text-red-300">
+                    <div className="border border-clay/40 bg-clay/[0.06] px-4 py-3 font-grotesk text-[13px] text-clay-deep">
                       {model3dError}
                     </div>
                   )}
 
-                  {/* 3D viewer */}
                   {model3dData && !model3dLoading && (
                     <>
                       <Viewer3DErrorBoundary>
-                        <Suspense fallback={
-                          <div className="flex h-[460px] items-center justify-center rounded-xl bg-slate-950/60 text-xs text-slate-500">
-                            Laddar 3D-viewer…
-                          </div>
-                        }>
+                        <Suspense
+                          fallback={
+                            <div className="flex h-[460px] items-center justify-center border border-line bg-sand/40 font-grotesk text-[12px] text-faint">
+                              Laddar 3D-viewer…
+                            </div>
+                          }
+                        >
                           <House3DViewer geometry={model3dData} heightPx={460} />
                         </Suspense>
                       </Viewer3DErrorBoundary>
+
                       <div className="flex items-center justify-between pt-1">
-                        <div className="text-[11px] text-slate-600">
-                          Dra för att rotera · Scrollhjul för zoom · Högerklick för panning
+                        <div className="font-grotesk text-[11px] text-faint">
+                          Interaktiv 3D-volym
                         </div>
                         <button
                           type="button"
-                          onClick={() => { setModel3dData(null); setModel3dError(null); }}
-                          className="text-[11px] text-slate-600 hover:text-slate-400 transition-colors"
+                          onClick={() => {
+                            setModel3dData(null);
+                            setModel3dError(null);
+                          }}
+                          className="font-grotesk text-[11px] uppercase tracking-[0.18em] text-faint transition-colors duration-200 hover:text-clay-deep"
                         >
                           Återgenerera
                         </button>
                       </div>
-                      {/* Meta info */}
+
                       <div className="flex flex-wrap gap-2 pt-1">
-                        <span className="rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500 capitalize">
-                          {model3dData.roof.type === "gabled" ? "Sadeltak" :
-                           model3dData.roof.type === "flat" ? "Platt tak" :
-                           model3dData.roof.type === "hip" ? "Valmtak" : "Pulpettak"}
+                        <span className="border border-line bg-paper px-2.5 py-1 font-grotesk text-[11px] text-ink-soft">
+                          {model3dData.roof.type === "gabled"
+                            ? "Sadeltak"
+                            : model3dData.roof.type === "flat"
+                              ? "Platt tak"
+                              : model3dData.roof.type === "hip"
+                                ? "Valmtak"
+                                : "Pulpettak"}
                         </span>
-                        <span className="rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500">
+                        <span className="border border-line bg-paper px-2.5 py-1 font-mono text-[11px] text-ink-soft">
                           {model3dData.building.widthM.toFixed(1)} × {model3dData.building.depthM.toFixed(1)} m
                         </span>
-                        <span className="rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500">
+                        <span className="border border-line bg-paper px-2.5 py-1 font-grotesk text-[11px] text-ink-soft">
                           {model3dData.building.floors} vån · {model3dData.building.floorHeightM.toFixed(1)} m/vån
                         </span>
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1.5 border border-line bg-paper px-2.5 py-1 font-grotesk text-[11px] text-ink-soft">
                           <span
-                            className="h-2.5 w-2.5 rounded-full border border-white/10"
+                            className="h-2.5 w-2.5 rounded-full border border-ink/15"
                             style={{ backgroundColor: model3dData.materials.facadeColor }}
                           />
                           Fasad
                         </span>
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1.5 border border-line bg-paper px-2.5 py-1 font-grotesk text-[11px] text-ink-soft">
                           <span
-                            className="h-2.5 w-2.5 rounded-full border border-white/10"
+                            className="h-2.5 w-2.5 rounded-full border border-ink/15"
                             style={{ backgroundColor: model3dData.materials.roofColor }}
                           />
                           Tak
@@ -910,26 +1031,114 @@ export default function ConceptPage() {
                     </>
                   )}
                 </div>
-              </div>
-            ) : conceptRef ? (
-              /* 3D locked – floor plan not yet generated */
-              <div className="rounded-2xl border border-dashed border-white/[0.06] p-6">
-                <div className="flex items-start gap-4">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.06] bg-white/[0.02]">
-                    <CubeIcon className="h-4 w-4 text-slate-600" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-slate-600">3D-modell låses upp</div>
-                    <div className="mt-1 text-xs leading-relaxed text-slate-700">
-                      Generera en planlösning för att sedan skapa en interaktiv 3D-modell av huset.
-                    </div>
-                  </div>
+              ) : (
+                <div className="border border-dashed border-line bg-canvas p-8">
+                  <div className="font-display text-[18px] italic text-ink-soft">3D-modell låses upp</div>
+                  <p className="mt-2 max-w-md font-grotesk text-[13px] leading-[1.6] text-faint">
+                    Generera en planlösning för att låsa upp den interaktiva 3D-modellen.
+                  </p>
                 </div>
-              </div>
-            ) : null}
+              )}
+            </Reveal>
           </div>
         </div>
-      </main>
+      </section>
+
+      {/* ── DEBUG ────────────────────────────────────────────── */}
+      <section className="border-t border-line">
+        <div className="mx-auto max-w-[1480px] px-6 py-12 md:px-10">
+          <details className="group">
+            <summary className="cursor-pointer font-grotesk text-[11px] font-semibold uppercase tracking-[0.22em] text-faint transition-colors hover:text-ink-soft select-none">
+              Debug · Prompt preview
+            </summary>
+            <div className="mt-6 grid gap-5 lg:grid-cols-2">
+              <div>
+                <div className="mb-1 font-grotesk text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">
+                  UI preview
+                </div>
+                <pre className="whitespace-pre-wrap border border-line bg-paper p-3 font-mono text-[10px] leading-relaxed text-ink-soft">
+                  {debugPrompt}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 font-grotesk text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">
+                  Server basePrompt
+                </div>
+                <pre className="whitespace-pre-wrap border border-line bg-paper p-3 font-mono text-[10px] leading-relaxed text-ink-soft">
+                  {serverPrompt ?? "—"}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 font-grotesk text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">
+                  Refined prompt (pre gpt-image-1)
+                </div>
+                <pre className="whitespace-pre-wrap border border-line bg-paper p-3 font-mono text-[10px] leading-relaxed text-ink-soft">
+                  {serverRefinedPrompt ?? "—"}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 font-grotesk text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">
+                  Prompt sent to gpt-image-1
+                </div>
+                <pre className="whitespace-pre-wrap border border-line bg-paper p-3 font-mono text-[10px] leading-relaxed text-ink-soft">
+                  {serverImagePromptUsed ?? "—"}
+                </pre>
+              </div>
+              <div className="lg:col-span-2 border border-line bg-paper p-3">
+                <div className="mb-1 font-grotesk text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">
+                  Image debug
+                </div>
+                <div className="font-mono text-[10px] leading-relaxed text-ink-soft">
+                  refiner: {serverImageDebug?.promptRefinerEnabled ? "on" : "off"} /{" "}
+                  {serverImageDebug?.promptRefinerApplied ? "applied" : "fallback"} (
+                  {serverImageDebug?.promptRefinerModel ?? "—"})
+                </div>
+                <div className="font-mono text-[10px] leading-relaxed text-ink-soft">
+                  vision: {serverImageDebug?.footprintVisionEnabled ? "on" : "off"} /{" "}
+                  {serverImageDebug?.footprintVisionApplied ? "applied" : "fallback"} (
+                  {serverImageDebug?.footprintVisionModel ?? "—"})
+                </div>
+                {serverImageDebug?.promptRefinerError && (
+                  <div className="mt-1 font-mono text-[10px] text-clay-deep">
+                    refiner error: {serverImageDebug.promptRefinerError}
+                  </div>
+                )}
+                {serverImageDebug?.footprintVisionError && (
+                  <div className="mt-1 font-mono text-[10px] text-clay-deep">
+                    vision error: {serverImageDebug.footprintVisionError}
+                  </div>
+                )}
+              </div>
+              <div className="lg:col-span-2">
+                <div className="mb-1 font-grotesk text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">
+                  Footprint analysis JSON
+                </div>
+                <pre className="max-h-56 overflow-auto whitespace-pre-wrap border border-line bg-paper p-3 font-mono text-[10px] leading-relaxed text-ink-soft">
+                  {serverImageDebug?.footprintAnalysisJson ?? "—"}
+                </pre>
+              </div>
+              <div className="lg:col-span-2 font-mono text-[10px] text-faint">
+                conceptPublicId: <span className="text-ink-soft">{conceptRef ?? "—"}</span>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      {/* ── FOOTER ───────────────────────────────────────────── */}
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-[1480px] items-center justify-between px-6 py-8 md:px-10">
+          <span className="font-grotesk text-[11px] uppercase tracking-[0.22em] text-faint">
+            ConstructAI · Koncept
+          </span>
+          <Link
+            to="/"
+            className="font-grotesk text-[11px] uppercase tracking-[0.22em] text-faint transition-colors hover:text-clay-deep"
+          >
+            Tillbaka till start
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -1,0 +1,49 @@
+####################################
+# FRONTEND – Vite / React / Node
+####################################
+node_modules/
+dist/
+dist-ssr/
+.vite/
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+####################################
+# BACKEND – .NET / Visual Studio
+####################################
+.vs/
+**/.vs/
+.vscode/
+
+**/bin/
+**/obj/
+
+*.user
+*.suo
+*.cache
+*.log
+
+####################################
+# ASP.NET / Secrets (VIKTIGT)
+####################################
+**/appsettings.Development.json
+secrets.json
+.env
+.env.*
+
+####################################
+# Visual Studio tooling
+####################################
+*.esproj
+*.esproj.user
+
+####################################
+# OS / Editor
+####################################
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
