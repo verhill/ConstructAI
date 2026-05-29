@@ -16,6 +16,7 @@ import { VolumeFactory } from "./factories/VolumeFactory";
 import { WindowFactory } from "./factories/WindowFactory";
 import { DoorFactory } from "./factories/DoorFactory";
 import { RoofDetailFactory } from "./factories/RoofDetailFactory";
+import { FloorFactory } from "./factories/FloorFactory";
 import { resolveWindowStyle, resolveExteriorKey, resolveRoofKey } from "./SpecResolver";
 import { decomposeToRectVolumes } from "./factories/_roofGeometry";
 
@@ -44,7 +45,9 @@ export class SceneBuilder {
     // ── Pre-compute shared values ───────────────────────────────────────────
     const winStyle    = resolveWindowStyle(spec);
     const fp          = spec.building.footprint.toLowerCase();
-    const rectVolumes = decomposeToRectVolumes(fp, spec.building.widthM, spec.building.depthM);
+    const ix          = spec.building.lshapeInnerX;
+    const iy          = spec.building.lshapeInnerY;
+    const rectVolumes = decomposeToRectVolumes(fp, spec.building.widthM, spec.building.depthM, ix, iy);
 
     // ── Window cutters for CSG (rectangle/square walls only) ────────────────
     const wallCutters = WindowFactory.buildCutters(spec, winStyle, 2.0, rectVolumes);
@@ -58,6 +61,10 @@ export class SceneBuilder {
     // ── Volymer (väggar, fundament, tak, sub-volymer) ───────────────────────
     const volResult = VolumeFactory.build(spec, wallCutters);
     root.add(volResult.group);
+
+    // ── Bjälklag (bottenplåt, mellan, vind) ─────────────────────────────────
+    const floors = FloorFactory.build(spec);
+    root.add(floors);
 
     // ── DIAG: kontrollera UV-attribut på alla meshes (taket har inga) ───────
     volResult.group.traverse((obj) => {

@@ -10,6 +10,33 @@ public record HouseGeometry3DResult
     public Door3D? Door { get; init; }
     public Patio3D? Patio { get; init; }
     public Meta3D Meta { get; init; } = new();
+
+    // Extended PBR / material fields — optional, matched to HouseGeometry3D TypeScript interface.
+    // When present these are used directly by SpecResolver; when absent it falls back to Materials.
+    public string?              ExteriorMaterial { get; init; }
+    public string?              RoofMaterial     { get; init; }
+    public string?              WindowStyle      { get; init; }
+    public bool?                HasChimney       { get; init; }
+    public bool?                HasGutters       { get; init; }
+    public Entrance3DResult?    Entrance         { get; init; }
+    public Environment3DResult? Environment      { get; init; }
+
+    /// <summary>SHA256 of the serialized geometry (camelCase, no indent). Set by GeometryBuilderService.</summary>
+    public string ModelHash { get; init; } = "";
+}
+
+public record Entrance3DResult
+{
+    public int    VolumeIndex { get; init; } = 0;
+    public string Side        { get; init; } = "front";
+    public bool   HasCanopy   { get; init; } = false;
+}
+
+public record Environment3DResult
+{
+    public string GroundType { get; init; } = "grass";
+    public bool   HasTrees   { get; init; } = false;
+    public int?   TreeCount  { get; init; }
 }
 
 /// <summary>
@@ -33,12 +60,16 @@ public record Volume3D
 
 public record Building3D
 {
-    public string Footprint { get; init; } = "rectangle";
-    public double WidthM { get; init; } = 10;
-    public double DepthM { get; init; } = 8;
-    public int Floors { get; init; } = 2;
-    public double FloorHeightM { get; init; } = 2.8;
-    public double BasementM { get; init; } = 0.3;
+    public string  Footprint    { get; init; } = "rectangle";
+    public double  WidthM       { get; init; } = 10;
+    public double  DepthM       { get; init; } = 8;
+    public int     Floors       { get; init; } = 2;
+    public double  FloorHeightM { get; init; } = 2.8;
+    public double  BasementM    { get; init; } = 0.3;
+    /// <summary>L-shape notch corner X ratio (0..1). Null = use frontend default (0.45).</summary>
+    public double? LshapeInnerX { get; init; }
+    /// <summary>L-shape notch corner Y ratio (0..1). Null = use frontend default (0.55).</summary>
+    public double? LshapeInnerY { get; init; }
 }
 
 /// <summary>

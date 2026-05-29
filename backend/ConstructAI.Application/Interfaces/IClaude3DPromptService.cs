@@ -8,5 +8,6 @@ public interface IClaude3DPromptService
         CloudinaryImage exteriorImage,
         CloudinaryImage plattaImage,
         CloudinaryImage floorPlanImage,
+        string imagenPrompt = "",
         CancellationToken ct = default);
 }

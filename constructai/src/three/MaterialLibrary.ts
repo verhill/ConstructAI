@@ -12,7 +12,11 @@ export type ExteriorMaterialKey =
   | "red_panel"
   | "grey_render"
   | "wood_dark"
-  | "beige_plaster";
+  | "beige_plaster"
+  | "wood_siding_dark"
+  | "brick_red"
+  | "concrete_plaster"
+  | "metal_cladding";
 
 export type AccentMaterialKey =
   | "wood_vertical"
@@ -23,7 +27,9 @@ export type RoofMaterialKey =
   | "dark_metal"
   | "red_tile"
   | "black_tile"
-  | "concrete_grey";
+  | "concrete_grey"
+  | "roof_tile"
+  | "roof_asphalt";
 
 export type WindowStyleKey =
   | "modern_large"
@@ -32,6 +38,7 @@ export type WindowStyleKey =
 
 export const EXTERIOR_MATERIALS: readonly ExteriorMaterialKey[] = [
   "white_plaster", "red_panel", "grey_render", "wood_dark", "beige_plaster",
+  "wood_siding_dark", "brick_red", "concrete_plaster", "metal_cladding",
 ] as const;
 
 export const ACCENT_MATERIALS: readonly AccentMaterialKey[] = [
@@ -39,7 +46,7 @@ export const ACCENT_MATERIALS: readonly AccentMaterialKey[] = [
 ] as const;
 
 export const ROOF_MATERIALS: readonly RoofMaterialKey[] = [
-  "dark_metal", "red_tile", "black_tile", "concrete_grey",
+  "dark_metal", "red_tile", "black_tile", "concrete_grey", "roof_tile", "roof_asphalt",
 ] as const;
 
 export const WINDOW_STYLES: readonly WindowStyleKey[] = [
@@ -129,6 +136,60 @@ export class MaterialLibrary {
     return m;
   }
 
+  static facadeWoodSidingDark(tint?: string): THREE.MeshStandardMaterial {
+    const loader = new THREE.TextureLoader();
+    const colorTex     = loader.load("/textures/WoodSiding008_2K-JPG_Color.jpg");
+    const normalTex    = loader.load("/textures/WoodSiding008_2K-JPG_NormalGL.jpg");
+    const roughnessTex = loader.load("/textures/WoodSiding008_2K-JPG_Roughness.jpg");
+
+    // Repeat + 90° rotation → horisontella plankor blir vertikala (golv→tak).
+    // repeatU styr vertikal densitet, repeatV styr antal plankor i bredd.
+    for (const tex of [colorTex, normalTex, roughnessTex]) {
+      tex.wrapS      = THREE.RepeatWrapping;
+      tex.wrapT      = THREE.RepeatWrapping;
+      tex.rotation   = Math.PI / 2;
+      tex.center.set(0.5, 0.5);
+      tex.repeat.set(3, 5);
+      tex.anisotropy = 8;
+    }
+    colorTex.colorSpace = THREE.SRGBColorSpace;
+
+    const m = new THREE.MeshStandardMaterial({
+      color:        tint ?? "#2a1e14",
+      roughness:    0.85,
+      metalness:    0.0,
+      map:          colorTex,
+      normalMap:    normalTex,
+      roughnessMap: roughnessTex,
+    });
+    if (m.normalMap) m.normalScale.set(1.5, 1.5);
+    return m;
+  }
+
+  static facadeBrickRed(tint?: string): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+      color: tint ?? "#8b4040",
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+  }
+
+  static facadeConcretePlaster(tint?: string): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+      color: tint ?? "#d4cfc8",
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+  }
+
+  static facadeMetalCladding(tint?: string): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+      color: tint ?? "#7a8a90",
+      roughness: 0.3,
+      metalness: 0.6,
+    });
+  }
+
   // ── Accent strips ─────────────────────────────────────────────────────────
   static accentWoodVertical(tint?: string): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial({
@@ -207,6 +268,24 @@ export class MaterialLibrary {
     return new THREE.MeshStandardMaterial({
       color: tint ?? "#5d6064",
       roughness: 0.88,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+  }
+
+  static roofTile(tint?: string): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+      color: tint ?? "#7a4a30",
+      roughness: 0.9,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+  }
+
+  static roofAsphalt(tint?: string): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+      color: tint ?? "#2a2a2a",
+      roughness: 0.95,
       metalness: 0.0,
       side: THREE.DoubleSide,
     });
@@ -320,8 +399,12 @@ export class MaterialLibrary {
       case "beige_plaster":  return MaterialLibrary.wallBeigePlaster(tint);
       case "grey_render":    return MaterialLibrary.wallGreyRender(tint);
       case "red_panel":      return MaterialLibrary.facadeRedPanel(tint);
-      case "wood_dark":      return MaterialLibrary.facadeWoodDark(tint);
-      default:               return MaterialLibrary.wallWhitePlaster(tint);
+      case "wood_dark":          return MaterialLibrary.facadeWoodDark(tint);
+      case "wood_siding_dark":   return MaterialLibrary.facadeWoodSidingDark(tint);
+      case "brick_red":          return MaterialLibrary.facadeBrickRed(tint);
+      case "concrete_plaster":   return MaterialLibrary.facadeConcretePlaster(tint);
+      case "metal_cladding":     return MaterialLibrary.facadeMetalCladding(tint);
+      default:                   return MaterialLibrary.wallWhitePlaster(tint);
     }
   }
 
@@ -340,6 +423,8 @@ export class MaterialLibrary {
       case "red_tile":       return MaterialLibrary.roofRedTile(tint);
       case "black_tile":     return MaterialLibrary.roofBlackTile(tint);
       case "concrete_grey":  return MaterialLibrary.roofConcreteGrey(tint);
+      case "roof_tile":      return MaterialLibrary.roofTile(tint);
+      case "roof_asphalt":   return MaterialLibrary.roofAsphalt(tint);
       default:               return MaterialLibrary.roofDarkMetal(tint);
     }
   }

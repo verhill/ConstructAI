@@ -22,16 +22,19 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<Claude3DGenerationService> _logger;
+    private readonly IHouseSpecValidator _validator;
     private readonly string _apiKey;
     private readonly string _model;
 
     public Claude3DGenerationService(
         IHttpClientFactory httpClientFactory,
         IConfiguration configuration,
-        ILogger<Claude3DGenerationService> logger)
+        ILogger<Claude3DGenerationService> logger,
+        IHouseSpecValidator validator)
     {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
+        _validator = validator;
         _apiKey = configuration["Claude3D:ApiKey"]
             ?? throw new InvalidOperationException("Claude3D:ApiKey saknas i konfigurationen.");
         _model = configuration["Claude3D:3DModel"] ?? "claude-sonnet-4-6";
@@ -62,6 +65,17 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
         _logger.LogInformation("Step 2 raw response length: {Length} chars", raw.Length);
         _logger.LogDebug("Step 2 raw response: {Raw}", raw.Length > 2000 ? raw[..2000] + "…" : raw);
 
+        var extractedJson = ExtractJsonObject(StripCodeFences(raw));
+        var validation = _validator.Validate(extractedJson);
+        if (!validation.IsValid)
+        {
+            _logger.LogError(
+                "House3DModel schema-validering misslyckades. {@ValidationErrors}",
+                validation.Errors);
+            throw new InvalidOperationException(
+                $"Claude returnerade ogiltig House3DModel JSON. Fel: {string.Join("; ", validation.Errors)}");
+        }
+
         var model = ParseHouse3DModel(raw, prompt);
         model.ModelHash = ComputeModelHash(model.Meshes);
 
@@ -72,7 +86,7 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
     private static List<object> BuildContentParts(IReadOnlyList<CloudinaryImage> images, string promptJson, GeneratedPrompt prompt)
     {
         var parts = new List<object>();
-        var isLShape = (prompt.FloorPlan?.Shape ?? "") == "l_shape";
+        var isLShape = prompt.SelectedHouseShape == "lshape";
 
         static object ImageBlock(CloudinaryImage img) => new
         {
@@ -129,11 +143,11 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
             text = $"Architectural specification JSON (from image analysis):\n{promptJson}\n\nGenerate the Three.js scene JSON. Return ONLY the JSON object."
         });
 
-        var shapeInstruction = (prompt.FloorPlan?.Shape ?? "rectangle") switch
+        var shapeInstruction = prompt.SelectedHouseShape switch
         {
-            "l_shape" => "IMPORTANT: This is an L-SHAPED house. Use the slab image above to determine all proportions. Generate building_main + building_wing + slab_main + slab_wing + roof_main + roof_wing. See L_SHAPE rules in system prompt.",
-            "u_shape" => "IMPORTANT: This is a U-SHAPED house. You MUST generate building_top + building_left + building_right + their slabs and roofs. See shape rules in system prompt.",
-            _         => "This is a rectangular house. Generate building_main + slab_main + roof_main."
+            "lshape" => "IMPORTANT: This is an L-SHAPED house. Use the slab image above to determine all proportions. Generate building_main + building_wing + slab_main + slab_wing + roof_main + roof_wing. See L_SHAPE rules in system prompt.",
+            "ushape" => "IMPORTANT: This is a U-SHAPED house. You MUST generate building_top + building_left + building_right + their slabs and roofs. See shape rules in system prompt.",
+            _        => "This is a rectangular house. Generate building_main + slab_main + roof_main."
         };
 
         parts.Add(new { type = "text", text = shapeInstruction });
@@ -196,18 +210,18 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
             var root = doc.RootElement;
 
             var meshes    = ParseMeshes(root);
-            var shape     = prompt.FloorPlan?.Shape ?? "rectangle";
+            var shape     = prompt.SelectedHouseShape;
             var sceneSetup = ParseSceneSetup(root);
             var lights     = ParseLights(root);
 
             // Snap positions deterministically before validation — C# owns positions for l_shape
-            if (shape == "l_shape")
+            if (shape == "lshape")
                 SnapLShapePositions(meshes, prompt);
 
             ValidateMeshesForShape(meshes, shape, prompt);
 
             // Regenerate completeThreejsCode from corrected mesh positions for l_shape
-            var threejsCode = shape == "l_shape"
+            var threejsCode = shape == "lshape"
                 ? RegenerateThreejsCode(meshes, sceneSetup, lights)
                 : GetString(root, "completeThreejsCode");
 
@@ -244,7 +258,7 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
         double D = Math.Clamp(prompt.Dimensions.DepthRatio * 8.0, 5.0, 14.0);
         double H = Math.Clamp(prompt.Dimensions.Floors     * 3.2, 3.2,  9.6);
 
-        var (mDRatio, wWRatio) = ParseLShapeProportions(prompt.ThreejsModelingNotes);
+        var (mDRatio, wWRatio) = ParseLShapeProportions("");
         double mW = W;
         double mD = Math.Round(D * mDRatio,    2);
         double wW = Math.Round(W * wWRatio,    2);
@@ -253,7 +267,7 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
         double wH = H;
 
         // ── Wing side: notes hint → fallback to Claude's X sign ─────────────
-        double wingSignX = GetWingSideSign(prompt.ThreejsModelingNotes, wing);
+        double wingSignX = GetWingSideSign("", wing);
 
         // ── Positions (guaranteed zero gap by construction) ──────────────────
         double mainX = 0.0;
@@ -538,7 +552,7 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
 
         switch (shape)
         {
-            case "l_shape":
+            case "lshape":
                 if (!names.Contains("building_main") || !names.Contains("building_wing"))
                     throw new InvalidOperationException(
                         "L-shape house must have building_main and building_wing meshes. " +
@@ -632,7 +646,7 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
                 }
                 break;
 
-            case "u_shape":
+            case "ushape":
                 if (!names.Contains("building_top") ||
                     !names.Contains("building_left") ||
                     !names.Contains("building_right"))
@@ -858,7 +872,7 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
         Generate roof_main: GableRoof or HipRoof over building_main (see ROOF RULES below)
 
         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        ── When floorPlan.shape == "l_shape" — SLAB-DRIVEN GEOMETRY ──
+        ── When floorPlan.shape == "lshape" — SLAB-DRIVEN GEOMETRY ──
         ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         Image 2 is the foundation slab photograph (top-down view).
         This is the SINGLE SOURCE OF TRUTH for all L-shape dimensions.
@@ -938,7 +952,7 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
           ✗ NEVER let slab position differ from its wall volume's x/z
           ✗ NEVER use 0.4/0.45/0.6 hardcoded fallback ratios — always read the slab image
 
-        ── When floorPlan.shape == "u_shape" ──
+        ── When floorPlan.shape == "ushape" ──
         ALWAYS decompose into exactly 3 wall volumes: building_top + building_left + building_right
 
         Let totalWidth = clamp(widthRatio × 8, 7, 18)

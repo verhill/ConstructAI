@@ -9,7 +9,8 @@ using Microsoft.Extensions.Logging;
 namespace ConstructAI.Infrastructure.Anthropic;
 
 /// <summary>
-/// Step 1: Analyzes three house images using Claude and returns a structured GeneratedPrompt.
+/// Step 1: Analyzes the exterior house image using Claude and returns a structured GeneratedPrompt.
+/// Only the exterior image is sent to Claude — house shape is locked by user choice downstream.
 /// Uses the Claude3DPrompt API key for deterministic image analysis.
 /// </summary>
 public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
@@ -34,21 +35,29 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
         _model = configuration["Claude3DPrompt:PromptModel"] ?? "claude-sonnet-4-6";
     }
 
+    /// <summary>
+    /// Analyzes the exterior image to extract visual/material properties.
+    /// If plattaImage.Base64 is non-empty, it is also sent so Claude can extract
+    /// L-shape notch proportions (lshapeProportions.innerX / innerY).
+    /// The floorPlanImage parameter is accepted for interface compatibility but not used.
+    /// </summary>
     public async Task<GeneratedPrompt> AnalyzeImagesAsync(
         CloudinaryImage exteriorImage,
         CloudinaryImage plattaImage,
         CloudinaryImage floorPlanImage,
+        string imagenPrompt = "",
         CancellationToken ct = default)
     {
-        _logger.LogInformation("Step 1: Analyzing house images with model {Model}", _model);
-        _logger.LogInformation("Step 1: Exterior image included ({Bytes} base64 chars)", exteriorImage.Base64.Length);
-        _logger.LogInformation("Step 1: Platta image included ({Bytes} base64 chars)", plattaImage.Base64.Length);
-        _logger.LogInformation("Step 1: Floor plan image included ({Bytes} base64 chars)", floorPlanImage.Base64.Length);
+        var hasPlatta = !string.IsNullOrEmpty(plattaImage.Base64);
+        _logger.LogInformation(
+            "Step 1: Analyzing exterior image with model {Model} (platta={HasPlatta}, hasImagenPrompt={HasPrompt})",
+            _model, hasPlatta, !string.IsNullOrWhiteSpace(imagenPrompt));
+        _logger.LogInformation("Step 1: Exterior image ({Bytes} base64 chars)", exteriorImage.Base64.Length);
 
-        var seed = ComputeDeterministicSeed(exteriorImage, plattaImage, floorPlanImage);
+        var seed = ComputeDeterministicSeed(exteriorImage);
 
-        var contentParts = BuildContentParts(exteriorImage, plattaImage, floorPlanImage);
-        var payload = BuildPayload(contentParts, seed);
+        var contentParts = BuildContentParts(exteriorImage, hasPlatta ? plattaImage : null, imagenPrompt);
+        var payload      = BuildPayload(contentParts, seed);
 
         var raw = await PostToAnthropicAsync(payload, ct);
 
@@ -58,10 +67,7 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
         return ParseGeneratedPrompt(raw);
     }
 
-    private static List<object> BuildContentParts(
-        CloudinaryImage exteriorImage,
-        CloudinaryImage plattaImage,
-        CloudinaryImage floorPlanImage)
+    private static List<object> BuildContentParts(CloudinaryImage exteriorImage, CloudinaryImage? plattaImage, string imagenPrompt = "")
     {
         static object ImageBlock(CloudinaryImage img) => new
         {
@@ -69,36 +75,44 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
             source = new { type = "base64", media_type = img.MediaType, data = img.Base64 }
         };
 
-        return
-        [
-            new { type = "text", text = "Husets exteriör (fasad/utsida):" },
-            ImageBlock(exteriorImage),
-            new { type = "text", text = "Husplatta/grund (foundation slab / concrete base):" },
-            ImageBlock(plattaImage),
-            new { type = "text", text = "Planlösning (floor plan — top-down view of rooms and walls):" },
-            ImageBlock(floorPlanImage),
-            new { type = "text", text = "Analysera de tre bilderna ovan och returnera ENBART ett giltigt JSON-objekt." },
-        ];
+        var parts = new List<object>();
+
+        if (!string.IsNullOrWhiteSpace(imagenPrompt))
+        {
+            parts.Add(new { type = "text", text = $"The following prompt was used to generate this concept image: \"{imagenPrompt}\". Use this as the primary source for facade material, color, and architectural style. Correct the analysis if the rendered image deviates from this description." });
+        }
+
+        parts.Add(new { type = "text", text = "Exteriörbild av huset:" });
+        parts.Add(ImageBlock(exteriorImage));
+
+        if (plattaImage is not null)
+        {
+            parts.Add(new { type = "text", text = "Husplattabild (grundplatta/bottenplatta) — används för att bestämma L-formens proportioner:" });
+            parts.Add(ImageBlock(plattaImage));
+        }
+
+        parts.Add(new { type = "text", text = "Analysera bilden/bilderna och returnera ENBART ett giltigt JSON-objekt." });
+        return parts;
     }
 
     private object BuildPayload(List<object> contentParts, int seed)
     {
         return new
         {
-            model      = _model,
-            max_tokens = 2048,
+            model       = _model,
+            max_tokens  = 2048,
             temperature = 0,
-            top_p      = 1,
-            top_k      = 1,
-            system     = SystemPrompt,
-            messages   = new[] { new { role = "user", content = contentParts } }
+            top_p       = 1,
+            top_k       = 1,
+            system      = SystemPrompt,
+            messages    = new[] { new { role = "user", content = contentParts } }
         };
     }
 
     private async Task<string> PostToAnthropicAsync(object payload, CancellationToken ct)
     {
         using var client = _httpClientFactory.CreateClient("Anthropic3DPrompt");
-        using var req = new HttpRequestMessage(HttpMethod.Post, AnthropicEndpoint);
+        using var req    = new HttpRequestMessage(HttpMethod.Post, AnthropicEndpoint);
         req.Headers.Add("x-api-key", _apiKey);
         req.Headers.Add("anthropic-version", AnthropicVersion);
 
@@ -109,8 +123,8 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
 
         req.Content = new StringContent(body, Encoding.UTF8, "application/json");
 
-        using var res = await client.SendAsync(req, ct);
-        var resBody = await res.Content.ReadAsStringAsync(ct);
+        using var res     = await client.SendAsync(req, ct);
+        var       resBody = await res.Content.ReadAsStringAsync(ct);
 
         if (!res.IsSuccessStatusCode)
         {
@@ -119,8 +133,8 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
                 $"Anthropic API misslyckades (step 1): {(int)res.StatusCode} {res.ReasonPhrase}\n{resBody}");
         }
 
-        using var doc = JsonDocument.Parse(resBody);
-        var contentArr = doc.RootElement.GetProperty("content");
+        using var doc        = JsonDocument.Parse(resBody);
+        var       contentArr = doc.RootElement.GetProperty("content");
         if (contentArr.GetArrayLength() == 0)
             throw new InvalidOperationException("Anthropic svarade utan content (step 1).");
 
@@ -132,7 +146,7 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
         var json = ExtractJsonObject(StripCodeFences(raw));
         try
         {
-            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var opts   = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
             var result = JsonSerializer.Deserialize<GeneratedPrompt>(json, opts);
             if (result is null)
                 throw new InvalidOperationException("Deserialisering returnerade null.");
@@ -150,25 +164,21 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
 
     private static void ValidateGeneratedPrompt(GeneratedPrompt prompt)
     {
-        if (string.IsNullOrWhiteSpace(prompt.FloorPlan?.Shape))
+        if (string.IsNullOrWhiteSpace(prompt.Facade?.ColorHex))
             throw new InvalidOperationException(
-                "Stage 1 misslyckades: floorPlan.shape saknas — husplattan analyserades inte korrekt.");
+                "Stage 1 misslyckades: facade.colorHex saknas — exteriörbilden analyserades inte korrekt.");
 
-        if (string.IsNullOrWhiteSpace(prompt.Facade?.ColorPrimary))
+        var facades = prompt.Windows?.Facades;
+        if (facades is null ||
+            (facades.Front.Count == 0 && facades.Back.Count == 0 &&
+             facades.Left.Count  == 0 && facades.Right.Count == 0))
             throw new InvalidOperationException(
-                "Stage 1 misslyckades: facade.colorPrimary saknas — exteriörbilden analyserades inte korrekt.");
-
-        if (prompt.Windows?.TotalCount is null or 0)
-            throw new InvalidOperationException(
-                "Stage 1 misslyckades: windows.totalCount är 0 — planlösningen analyserades inte korrekt.");
+                "Stage 1 misslyckades: windows.facades är tomma — fönsteranalysen misslyckades.");
     }
 
-    // Seed is derived from actual image content (not URLs) for true determinism.
-    private static int ComputeDeterministicSeed(
-        CloudinaryImage exterior, CloudinaryImage platta, CloudinaryImage floorPlan)
+    private static int ComputeDeterministicSeed(CloudinaryImage exterior)
     {
-        var hashBytes = SHA256.HashData(
-            Encoding.UTF8.GetBytes(exterior.Base64 + platta.Base64 + floorPlan.Base64));
+        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(exterior.Base64));
         return Math.Abs(BitConverter.ToInt32(hashBytes, 0));
     }
 
@@ -195,9 +205,10 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
 
     private const string SystemPrompt =
         """
-        You are an expert architectural analyst and 3D modeling prompt engineer. Analyze the three provided images (house exterior, foundation/platta, floor plan) and return ONLY a valid JSON object — no markdown, no explanation.
+        You are an expert architectural analyst. Analyze the exterior image of a house and return ONLY
+        a valid JSON object — no markdown, no explanation.
 
-        The JSON must follow this exact structure:
+        JSON structure (follow exactly):
         {
           "architecturalStyle": "string — e.g. scandinavian_modern, contemporary, traditional",
           "dimensions": {
@@ -207,47 +218,74 @@ public sealed class Claude3DPromptAnalysisService : IClaude3DPromptService
             "floors": 2
           },
           "facade": {
-            "primaryMaterial": "string — e.g. wood, brick, plaster, concrete",
-            "secondaryMaterial": "string",
-            "colorPrimary": "#rrggbb",
-            "colorSecondary": "#rrggbb"
+            "material": "wood|plaster|brick|concrete|metal",
+            "colorHex": "#rrggbb",
+            "orientation": "vertical|horizontal|",
+            "isSmooth": true
           },
           "roof": {
-            "type": "gable|hip|flat|mansard|shed|gambrel",
-            "material": "string — e.g. tile, metal, asphalt_shingles",
-            "color": "#rrggbb",
-            "pitchDegrees": 35.0
+            "type": "gabled|hip|flat|shed",
+            "material": "metal|tile|asphalt|concrete",
+            "colorHex": "#rrggbb",
+            "pitchDegrees": 35
           },
           "windows": {
-            "style": "string — e.g. casement, double_hung, fixed",
-            "totalCount": 8,
-            "frameColor": "#rrggbb"
+            "shape": "rectangular|square|horizontal|vertical",
+            "casingMaterial": "wood|metal|none",
+            "casingColorHex": "#rrggbb",
+            "facades": {
+              "front": [
+                { "xRel": 0.25, "yFloor": 0, "widthRel": 0.13, "heightRel": 0.45 }
+              ],
+              "back":  [],
+              "left":  [],
+              "right": []
+            }
           },
-          "doors": {
-            "frontStyle": "string — e.g. single_panel, double_panel, glass",
-            "color": "#rrggbb"
+          "door": {
+            "side": "front|back|left|right",
+            "material": "wood|metal|glass",
+            "colorHex": "#rrggbb",
+            "hasCanopy": false
           },
-          "foundation": {
-            "type": "string — e.g. concrete_slab, crawl_space, basement",
-            "visibleHeightCm": 30.0
+          "extras": {
+            "hasChimney": false,
+            "hasGutters": true,
+            "hasBalcony": false
           },
-          "floorPlan": {
-            "shape": "rectangle|l_shape|u_shape|t_shape|irregular",
-            "roomCount": 6,
-            "hasGarage": false,
-            "totalSqmEstimate": 150.0
-          },
-          "lighting": {
-            "timeOfDay": "morning|midday|afternoon|golden_hour|dusk",
-            "shadowDirection": "north|northeast|east|southeast|south|southwest|west|northwest"
-          },
-          "specialFeatures": ["feature1", "feature2"],
-          "threejsModelingNotes": "Describe volumes explicitly. Example: 'Two rectangular volumes: main wing 3x1 units running east-west, smaller wing 1.5x1 units attached to east end running north-south. Junction at east face of main wing, centered on depth. Roof valley where smaller wing meets main wing slope.' Include: number of volumes, their relative dimensions and orientation, junction/attachment points, and any roof valley lines."
+          "lshapeProportions": null
         }
 
-        Rules:
-        - All color values MUST be lowercase hex (#rrggbb format)
-        - All ratio values are relative proportions (1.0 = baseline)
-        - Return ONLY the JSON object — no markdown code blocks, no explanations
+        L-shape proportion rules (lshapeProportions):
+        - Include this field ONLY when a foundation/slab image is provided AND the house is L-shaped.
+        - innerX: normalized X position of the inner concave corner (0.0 = left edge, 1.0 = right edge).
+          This is where the notch starts horizontally — wing width = (1 - innerX) × total width.
+        - innerY: normalized Y position of the inner concave corner (0.0 = front edge, 1.0 = back edge).
+          This is where the main bar ends — main bar depth = (1 - innerY) × total depth.
+        - Measure these from the slab image: find the concave (inner) corner of the L, divide its
+          X-distance by total width and Y-distance by total depth.
+        - Valid range: 0.2–0.8 for both values. Typical values: innerX 0.35–0.55, innerY 0.45–0.65.
+        - If no slab image is provided, set lshapeProportions to null.
+
+        Window placement rules (windows.facades):
+        - yFloor: 0 = ground floor, 1 = first upper floor, 2 = second upper floor.
+        - xRel: horizontal center of window, 0.0 = left edge of facade, 1.0 = right edge.
+        - widthRel: window width as fraction of facade width (typical range 0.08–0.25).
+        - heightRel: window height as fraction of floor height (typical range 0.35–0.65).
+        - Analyze the image carefully to find actual window positions on each visible facade.
+        - For facades NOT visible in the image, generate architecturally plausible defaults
+          based on the visible facade pattern and style.
+        - Every occupied floor on every facade must have at least one window entry.
+        - Windows must not overlap: ensure xRel gaps are greater than each window's widthRel.
+
+        Facade rules:
+        - facade.material: identify the dominant cladding material covering the whole building.
+        - facade.orientation: set "vertical" or "horizontal" only for wood cladding; use "" otherwise.
+        - facade.isSmooth: true for render/plaster/metal, false for brick/rough stone/textured wood.
+
+        General rules:
+        - All colorHex values MUST be lowercase #rrggbb format (6 hex digits).
+        - Return ONLY the JSON object — no markdown code blocks, no text before or after.
+        - If a generation prompt is provided before the image, prioritize it as the authoritative source for facade material (wood/plaster/brick/concrete/metal), colors, and architectural style. Correct any deviation the rendered image shows relative to that prompt.
         """;
 }

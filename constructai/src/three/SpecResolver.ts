@@ -16,6 +16,7 @@ import {
   EXTERIOR_MATERIALS, ACCENT_MATERIALS, ROOF_MATERIALS, WINDOW_STYLES,
 } from "./MaterialLibrary";
 import type { HouseGeometry3D } from "../domain/model3d/houseGeometry";
+import { resolveExteriorKey as mapExterior, resolveRoofKey as mapRoof } from "./MaterialMapper";
 
 function isOneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
   return typeof value === "string" && allowed.includes(value as T);
@@ -24,16 +25,13 @@ function isOneOf<T extends string>(value: unknown, allowed: readonly T[]): value
 export function resolveExteriorKey(spec: HouseGeometry3D): ExteriorMaterialKey {
   const key = spec.exteriorMaterial;
   if (isOneOf(key, EXTERIOR_MATERIALS)) return key;
-  // Default-mappning baserad på facadeMaterial-strängen från äldre schema
-  switch ((spec.materials.facadeMaterial ?? "").toLowerCase()) {
-    case "vertical_cladding":
-    case "horizontal_cladding":
-      return "red_panel";
-    case "brick":
-      return "grey_render";
-    default:
-      return "white_plaster";
-  }
+  // Förbättrad fallback via MaterialMapper — hanterar "wood", "brick", "plaster" etc.
+  const mapped = mapExterior(
+    spec.materials.facadeMaterial ?? "",
+    spec.materials.facadeColor ?? "",
+  );
+  if (isOneOf(mapped, EXTERIOR_MATERIALS)) return mapped;
+  return "white_plaster";
 }
 
 export function resolveAccentKey(spec: HouseGeometry3D): AccentMaterialKey | null {
@@ -43,7 +41,14 @@ export function resolveAccentKey(spec: HouseGeometry3D): AccentMaterialKey | nul
 
 export function resolveRoofKey(spec: HouseGeometry3D): RoofMaterialKey {
   if (isOneOf(spec.roofMaterial, ROOF_MATERIALS)) return spec.roofMaterial;
-  // Härleda från hex-färgen om enum saknas
+  // Försök mappa via MaterialMapper om roof.type-strängen liknar ett material-namn
+  const roofTypeStr = (spec.roof?.type ?? "").toLowerCase();
+  if (roofTypeStr && roofTypeStr !== "flat" && roofTypeStr !== "gabled" &&
+      roofTypeStr !== "hip" && roofTypeStr !== "shed") {
+    const mapped = mapRoof(roofTypeStr, spec.materials.roofColor ?? "");
+    if (isOneOf(mapped, ROOF_MATERIALS)) return mapped;
+  }
+  // Färgbaserad fallback
   const c = (spec.materials.roofColor ?? "#1f2226").toLowerCase();
   if (c.startsWith("#a") || c.startsWith("#b") || c.startsWith("#c")) return "red_tile";
   if (c.startsWith("#1") || c.startsWith("#2")) return "dark_metal";

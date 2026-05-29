@@ -8,6 +8,10 @@ export interface Building3D {
   floors: number;
   floorHeightM: number;
   basementM: number;
+  /** L-shape notch corner X ratio (0..1). Default 0.45 when absent. */
+  lshapeInnerX?: number;
+  /** L-shape notch corner Y ratio (0..1). Default 0.55 when absent. */
+  lshapeInnerY?: number;
 }
 
 export interface Roof3D {
@@ -76,6 +80,7 @@ export interface Volume3D {
 // ── Extended PBR / material enums (as const arrays for runtime validation) ───
 export const EXTERIOR_MATERIAL_KEYS = [
   "white_plaster", "red_panel", "grey_render", "wood_dark", "beige_plaster",
+  "wood_siding_dark", "brick_red", "concrete_plaster", "metal_cladding",
 ] as const;
 export type ExteriorMaterial = (typeof EXTERIOR_MATERIAL_KEYS)[number];
 
@@ -85,7 +90,7 @@ export const ACCENT_MATERIAL_KEYS = [
 export type AccentMaterial = (typeof ACCENT_MATERIAL_KEYS)[number];
 
 export const ROOF_MATERIAL_KEYS = [
-  "dark_metal", "red_tile", "black_tile", "concrete_grey",
+  "dark_metal", "red_tile", "black_tile", "concrete_grey", "roof_tile", "roof_asphalt",
 ] as const;
 export type RoofMaterial = (typeof ROOF_MATERIAL_KEYS)[number];
 

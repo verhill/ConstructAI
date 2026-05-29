@@ -33,7 +33,28 @@
       "Bash(npm run *)",
       "Bash(netstat -ano)",
       "Bash(taskkill //PID 25180 //F)",
-      "Bash(taskkill *)"
+      "Bash(taskkill *)",
+      "Bash(xargs grep -l \"HeroHouse\\\\|homepage\\\\|HomePage\")",
+      "Bash(xargs grep -l \"exteriorMaterial\")",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\hillv\\\\OneDrive\\\\SUP VT26\\\\ConstructAI\" -Recurse -Directory)",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "Bash(curl -s -X POST http://localhost:5162/api/house3d/generate -H \"Content-Type: application/json\" -d \"{\\\\\"exteriorUrl\\\\\": \\\\\"https://res.cloudinary.com/test/image/upload/test.jpg\\\\\", \\\\\"houseShape\\\\\": \\\\\"lshape\\\\\"}\")",
+      "Bash(Get-Process -Name \"ConstructAI.Api\" -ErrorAction SilentlyContinue)",
+      "Bash(Select-Object Id, ProcessName, StartTime)",
+      "Bash(dotnet run *)",
+      "Bash(curl -s -X POST http://localhost:5162/api/house3d/generate -H \"Content-Type: application/json\" -d '{\"exteriorUrl\":\"https://res.cloudinary.com/test/image/upload/test.jpg\",\"houseShape\":\"lshape\"}')",
+      "Bash(nohup dotnet run)",
+      "Bash(echo \"Started PID $!\")",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:5162/api/house3d/generate -X POST -H \"Content-Type: application/json\" -d '{\"exteriorUrl\":\"https://res.cloudinary.com/test\",\"houseShape\":\"rectangle\"}')",
+      "Bash(curl -s -X POST http://localhost:5162/api/house3d/generate -H 'Content-Type: application/json' -d '{\"exteriorUrl\":\"https://res.cloudinary.com/test/image/upload/test.jpg\",\"houseShape\":\"invalid\"}')",
+      "Bash(curl -s -X POST http://localhost:5162/api/house3d/generate -H 'Content-Type: application/json' -d '{\"exteriorUrl\":\"https://res.cloudinary.com/test/image/upload/test.jpg\",\"houseShape\":\"rectangle\"}')",
+      "Bash(Get-ChildItem -Path \"c:\\\\Users\\\\hillv\\\\OneDrive\\\\SUP VT26\\\\ConstructAI\\\\backend\\\\ConstructAI.Application\\\\Services\\\\\" -Filter \"*.cs\" -ErrorAction SilentlyContinue | Select-Object FullName)",
+      "Bash(dotnet new *)",
+      "Bash(dotnet sln *)",
+      "Bash(dotnet test *)",
+      "PowerShell(Stop-Process -Id 77928 -Force -ErrorAction SilentlyContinue)",
+      "Bash(Get-ChildItem -Path \"c:\\\\Users\\\\hillv\\\\OneDrive\\\\SUP VT26\\\\ConstructAI\" -Recurse -Filter \"*House3D*\" -File)",
+      "Bash(Get-ChildItem -Path \"c:\\\\Users\\\\hillv\\\\OneDrive\\\\SUP VT26\\\\ConstructAI\\\\constructai\\\\src\\\\three\\\\\" -Recurse | Select-Object FullName | head -30)"
     ]
   }
 }

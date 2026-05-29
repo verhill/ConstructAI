@@ -68,7 +68,7 @@ const HERO_HOUSE: HouseGeometry3D = {
         style: "scandinavian",
         description: "Tvåvånings villa med sadeltak och stående träpanel.",
     },
-    exteriorMaterial: "beige_plaster",
+    exteriorMaterial: "wood_siding_dark",
     accentMaterial: "wood_vertical",
     roofMaterial: "dark_metal",
     windowStyle: "modern_large",

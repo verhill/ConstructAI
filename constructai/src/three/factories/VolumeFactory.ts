@@ -16,6 +16,8 @@ import {
   buildShedRoofGeometry,
   buildLShapeRoofGeometry,
   decomposeToRectVolumes,
+  LSHAPE_INNER_X,
+  LSHAPE_INNER_Y,
 } from "./_roofGeometry";
 
 const FOUNDATION_SLAB_H = 0.3;
@@ -56,6 +58,9 @@ export class VolumeFactory {
     console.log(`[VolumeFactory] building hollow walls: W=${W.toFixed(2)} H=${wallH.toFixed(2)} D=${D.toFixed(2)} thickness=${WALL_THICKNESS}`);
     if (fp === "rectangle" || fp === "square") {
       const walls = VolumeFactory.buildHollowWalls(W, wallH, D, wallCutters, wallMat);
+      for (const w of walls) group.add(w);
+    } else if (fp === "lshape") {
+      const walls = VolumeFactory.buildLShapeSlabWalls(W, wallH, D, wallCutters, wallMat, spec.building.lshapeInnerX, spec.building.lshapeInnerY);
       for (const w of walls) group.add(w);
     } else {
       group.add(VolumeFactory.buildExtrudedWalls(fp, W, D, wallH, wallMat));
@@ -129,21 +134,75 @@ export class VolumeFactory {
     ];
   }
 
+  // ── L-shape walls: 6 individual slabs so CSG window cuts work ──────────────
+  private static buildLShapeSlabWalls(
+    W: number, wallH: number, D: number,
+    wallCutters: THREE.Mesh[],
+    mat: THREE.Material,
+    innerX?: number, innerY?: number,
+  ): THREE.Mesh[] {
+    const T = WALL_THICKNESS;
+    const ix = innerX ?? LSHAPE_INNER_X;
+    const iy = innerY ?? LSHAPE_INNER_Y;
+    const mainDepth  = (1 - iy) * D;
+    const wingDepth  = iy * D;
+    const wingWidth  = (1 - ix) * W;
+    const innerXWorld = (ix - 0.5) * W;
+    const backCZ     = -(D / 2 - mainDepth / 2);
+    const wingCX     = (innerXWorld + W / 2) / 2;
+    const wingCZ     = D / 2 - wingDepth / 2;
+    const stepZ      = backCZ + mainDepth / 2; // inner horizontal step Z
+
+    const { front: fC, back: bC, left: lC, right: rC, wingLeft: wlC, stepFront: sfC } =
+      VolumeFactory.partitionCutters(wallCutters);
+
+    const makeWall = (
+      geom: THREE.BoxGeometry,
+      x: number, z: number,
+      cuts: THREE.Mesh[],
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(x, wallH / 2, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return cuts.length > 0
+        ? VolumeFactory.applyWindowCuts(mesh, cuts, mat)
+        : mesh;
+    };
+
+    const innerHorizW = W / 2 + innerXWorld; // = ix * W
+    return [
+      makeWall(new THREE.BoxGeometry(W,            wallH, T),         0,                    -D / 2 + T / 2, bC),  // back
+      makeWall(new THREE.BoxGeometry(T,            wallH, D),         W / 2 - T / 2,        0,              rC),  // right (full depth)
+      makeWall(new THREE.BoxGeometry(wingWidth,    wallH, T),         wingCX,               D / 2 - T / 2,  fC),  // front (wing face)
+      makeWall(new THREE.BoxGeometry(T,            wallH, mainDepth), -W / 2 + T / 2,       backCZ,         lC),  // left (back strip)
+      makeWall(new THREE.BoxGeometry(T,            wallH, wingDepth), innerXWorld + T / 2,   wingCZ,         wlC), // inner vertical step (outer face at x=innerXWorld)
+      makeWall(new THREE.BoxGeometry(innerHorizW,  wallH, T),         (innerXWorld - W/2)/2, stepZ - T / 2,  sfC), // exposed main-bar front (outer face at z=stepZ)
+    ];
+  }
+
   // Splits a flat cutter array by wall face.
   // Front/back cutters have large |z| (fixed by WindowFactory); left/right have large |x|.
+  // "wing_left" is the L-shape inner vertical step wall (tagged separately to avoid
+  // routing to the main bar's left back-strip wall).
   private static partitionCutters(cutters: THREE.Mesh[]): {
     front: THREE.Mesh[]; back: THREE.Mesh[]; left: THREE.Mesh[]; right: THREE.Mesh[];
+    wingLeft: THREE.Mesh[]; stepFront: THREE.Mesh[];
   } {
-    const front: THREE.Mesh[] = [];
-    const back: THREE.Mesh[]  = [];
-    const left: THREE.Mesh[]  = [];
-    const right: THREE.Mesh[] = [];
+    const front: THREE.Mesh[]     = [];
+    const back: THREE.Mesh[]      = [];
+    const left: THREE.Mesh[]      = [];
+    const right: THREE.Mesh[]     = [];
+    const wingLeft: THREE.Mesh[]  = [];
+    const stepFront: THREE.Mesh[] = [];
     for (const c of cutters) {
       const side = c.userData.side as string | undefined;
-      if (side === "front")  { front.push(c); continue; }
-      if (side === "back")   { back.push(c);  continue; }
-      if (side === "left")   { left.push(c);  continue; }
-      if (side === "right")  { right.push(c); continue; }
+      if (side === "front")      { front.push(c);     continue; }
+      if (side === "back")       { back.push(c);      continue; }
+      if (side === "left")       { left.push(c);      continue; }
+      if (side === "right")      { right.push(c);     continue; }
+      if (side === "wing_left")  { wingLeft.push(c);  continue; }
+      if (side === "step_front") { stepFront.push(c); continue; }
       // fallback: classify by dominant axis
       const ax = Math.abs(c.position.x);
       const az = Math.abs(c.position.z);
@@ -153,7 +212,7 @@ export class VolumeFactory {
         (c.position.x < 0 ? left : right).push(c);
       }
     }
-    return { front, back, left, right };
+    return { front, back, left, right, wingLeft, stepFront };
   }
 
   // ── Foundation: slab + optional plinth ──────────────────────────────────────
@@ -167,7 +226,7 @@ export class VolumeFactory {
     const fp = spec.building.footprint;
     const mat = MaterialLibrary.accentStoneGrey(spec.materials.foundationColor);
 
-    const shape = buildFootprintShape(fp, W, D);
+    const shape = buildFootprintShape(fp, W, D, spec.building.lshapeInnerX, spec.building.lshapeInnerY);
     const slabGeom = new THREE.ExtrudeGeometry(shape, {
       depth: FOUNDATION_SLAB_H, bevelEnabled: false,
     });
@@ -235,7 +294,7 @@ export class VolumeFactory {
 
     if (fp === "lshape") {
       const tanP = Math.tan(THREE.MathUtils.degToRad(Math.max(roof.pitchDeg ?? 30, 5)));
-      const geom = buildLShapeRoofGeometry(W, D, wallH, oh, tanP);
+      const geom = buildLShapeRoofGeometry(W, D, wallH, oh, tanP, spec.building.lshapeInnerX, spec.building.lshapeInnerY);
       const mesh = new THREE.Mesh(geom, mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -328,10 +387,12 @@ export class VolumeFactory {
       return wallBox.intersectsBox(cutBox);
     });
 
+    console.log(`[pt3] ${filteredCutters.length}/${cutters.length} cutters pass AABB for volume`);
     if (filteredCutters.length === 0) return wall;
 
     let current: THREE.Mesh = wall;
     for (const cutter of filteredCutters) {
+      console.log(`[pt6] cutter side=${cutter.userData.side} local pos: x=${cutter.position.x.toFixed(2)} y=${cutter.position.y.toFixed(2)} z=${cutter.position.z.toFixed(2)}`);
       try {
         current.updateMatrix();
         cutter.updateMatrix();
@@ -339,6 +400,7 @@ export class VolumeFactory {
         const cutCSG    = CSG.fromMesh(cutter);
         const resultCSG = wallCSG.subtract(cutCSG);
         const next      = CSG.toMesh(resultCSG, current.matrix, current.material as THREE.Material);
+        console.log(`[pt4] CSG done, vertices: ${next.geometry.attributes.position.count}`);
         const revealMat = (wall.material as THREE.MeshStandardMaterial).clone();
         revealMat.side        = THREE.DoubleSide;
         revealMat.depthWrite  = true;
@@ -348,7 +410,7 @@ export class VolumeFactory {
         next.receiveShadow = true;
         current = next;
       } catch (err) {
-        console.warn("[VolumeFactory] CSG window cut failed, skipping:", err);
+        console.error('[pt3] CSG FAILED:', err);
       }
     }
     return current;

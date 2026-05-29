@@ -1,7 +1,11 @@
-import { Suspense, useMemo } from "react";
+import { Suspense, lazy, useMemo } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, Sky } from "@react-three/drei";
 import * as THREE from "three";
+import type { HouseGeometry3D } from "../../domain/model3d/houseGeometry";
+
+// Lazy-load the SceneBuilder-based viewer to avoid blocking the bundle
+const House3DViewer = lazy(() => import("./House3DViewer"));
 
 // ─── Types (mirror C# House3DModel — camelCase via JsonNamingPolicy.CamelCase) ─
 interface GeometryParams {
@@ -406,13 +410,35 @@ function House3DModelScene({ model }: { model: House3DModel }) {
   );
 }
 
+// ─── Combined response type from POST /api/house3d/generate ─────────────────
+export interface House3DGeneratedResponse {
+  model: House3DModel;
+  /** Present in new pipeline responses — preferred for SceneBuilder/House3DViewer rendering. */
+  geometry?: HouseGeometry3D;
+}
+
 // ─── Public component ─────────────────────────────────────────────────────────
 interface House3DModelViewerProps {
-  model: House3DModel;
+  /** Accept either the combined pipeline response or just the raw House3DModel. */
+  response: House3DGeneratedResponse;
   heightPx?: number;
 }
 
-export default function House3DModelViewer({ model, heightPx = 500 }: House3DModelViewerProps) {
+export default function House3DModelViewer({ response, heightPx = 500 }: House3DModelViewerProps) {
+  // Prefer SceneBuilder / House3DViewer when geometry spec is available.
+  // This gives PBR textures, CSG window holes, and lighting rig — same quality as the legacy pipeline.
+  if (response.geometry) {
+    return (
+      <Suspense fallback={
+        <div style={{ height: heightPx }} className="w-full overflow-hidden rounded-xl border border-white/[0.07] bg-slate-950" />
+      }>
+        <House3DViewer geometry={response.geometry} heightPx={heightPx} />
+      </Suspense>
+    );
+  }
+
+  // Fallback: raw mesh rendering when no geometry spec is present
+  const { model } = response;
   const cam = model.sceneSetup.cameraPosition;
   const tgt = model.sceneSetup.cameraTarget;
 

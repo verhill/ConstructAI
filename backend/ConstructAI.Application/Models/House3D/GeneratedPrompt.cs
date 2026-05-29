@@ -4,22 +4,22 @@ namespace ConstructAI.Application.Models.House3D;
 
 public class GeneratedPrompt
 {
-    public string ArchitecturalStyle { get; set; } = "";
-    public DimensionsSpec Dimensions { get; set; } = new();
-    public FacadeSpec Facade { get; set; } = new();
-    public RoofPromptSpec Roof { get; set; } = new();
-    public WindowsSpec Windows { get; set; } = new();
-    public DoorsSpec Doors { get; set; } = new();
-    public FoundationSpec Foundation { get; set; } = new();
-    public FloorPlanPromptSpec FloorPlan { get; set; } = new();
-    public LightingSpec Lighting { get; set; } = new();
-    public List<string> SpecialFeatures { get; set; } = new();
-    public string ThreejsModelingNotes { get; set; } = "";
+    public string          ArchitecturalStyle { get; set; } = "";
+    public DimensionsSpec  Dimensions         { get; set; } = new();
+    public FacadeAnalysis  Facade             { get; set; } = new();
+    public RoofAnalysis    Roof               { get; set; } = new();
+    public WindowsAnalysis Windows            { get; set; } = new();
+    public DoorAnalysis    Door               { get; set; } = new();
+    public ExtrasAnalysis  Extras             { get; set; } = new();
+
+    /// <summary>Set by the controller from the user's shape choice. Never populated by Claude.</summary>
+    public string SelectedHouseShape { get; set; } = "rectangle";
+    /// <summary>L-shape notch proportions extracted from slab image. Null when not provided.</summary>
+    public LshapeProportions? LshapeProportions { get; set; }
 
     /// <summary>
     /// Normalizes all values for deterministic output:
     /// - Rounds floats to max 2 decimals
-    /// - Sorts string[] alphabetically
     /// - Converts color strings to lowercase hex
     /// - Converts enum-like strings to lowercase snake_case
     /// </summary>
@@ -31,62 +31,81 @@ public class GeneratedPrompt
             WidthRatio  = RoundFloat(raw.Dimensions.WidthRatio),
             DepthRatio  = RoundFloat(raw.Dimensions.DepthRatio),
             HeightRatio = RoundFloat(raw.Dimensions.HeightRatio),
-            Floors      = raw.Dimensions.Floors
+            Floors      = raw.Dimensions.Floors,
         },
-        Facade = new FacadeSpec
+        Facade = new FacadeAnalysis
         {
-            PrimaryMaterial   = NormalizeEnumString(raw.Facade.PrimaryMaterial),
-            SecondaryMaterial = NormalizeEnumString(raw.Facade.SecondaryMaterial),
-            ColorPrimary      = NormalizeColor(raw.Facade.ColorPrimary),
-            ColorSecondary    = NormalizeColor(raw.Facade.ColorSecondary)
+            Material    = NormalizeEnumString(raw.Facade.Material),
+            ColorHex    = NormalizeColor(raw.Facade.ColorHex),
+            Orientation = NormalizeEnumString(raw.Facade.Orientation),
+            IsSmooth    = raw.Facade.IsSmooth,
         },
-        Roof = new RoofPromptSpec
+        Roof = new RoofAnalysis
         {
             Type         = NormalizeEnumString(raw.Roof.Type),
             Material     = NormalizeEnumString(raw.Roof.Material),
-            Color        = NormalizeColor(raw.Roof.Color),
-            PitchDegrees = RoundFloat(raw.Roof.PitchDegrees)
+            ColorHex     = NormalizeColor(raw.Roof.ColorHex),
+            PitchDegrees = RoundFloat(raw.Roof.PitchDegrees),
         },
-        Windows = new WindowsSpec
+        Windows = new WindowsAnalysis
         {
-            Style      = NormalizeEnumString(raw.Windows.Style),
-            TotalCount = raw.Windows.TotalCount,
-            FrameColor = NormalizeColor(raw.Windows.FrameColor)
+            Shape          = NormalizeEnumString(raw.Windows.Shape),
+            CasingMaterial = NormalizeEnumString(raw.Windows.CasingMaterial),
+            CasingColorHex = NormalizeColor(raw.Windows.CasingColorHex),
+            Facades        = NormalizeFacadesWindowsSpec(raw.Windows.Facades),
         },
-        Doors = new DoorsSpec
+        Door = new DoorAnalysis
         {
-            FrontStyle = NormalizeEnumString(raw.Doors.FrontStyle),
-            Color      = NormalizeColor(raw.Doors.Color)
+            Side      = NormalizeEnumString(raw.Door.Side),
+            Material  = NormalizeEnumString(raw.Door.Material),
+            ColorHex  = NormalizeColor(raw.Door.ColorHex),
+            HasCanopy = raw.Door.HasCanopy,
         },
-        Foundation = new FoundationSpec
+        Extras = new ExtrasAnalysis
         {
-            Type              = NormalizeEnumString(raw.Foundation.Type),
-            VisibleHeightCm   = RoundFloat(raw.Foundation.VisibleHeightCm)
+            HasChimney = raw.Extras.HasChimney,
+            HasGutters = raw.Extras.HasGutters,
+            HasBalcony = raw.Extras.HasBalcony,
         },
-        FloorPlan = new FloorPlanPromptSpec
+        // SelectedHouseShape is set by the controller AFTER Normalize() — keep default here.
+        SelectedHouseShape = raw.SelectedHouseShape,
+        LshapeProportions  = raw.LshapeProportions is null ? null : new LshapeProportions
         {
-            Shape            = NormalizeEnumString(raw.FloorPlan.Shape),
-            RoomCount        = raw.FloorPlan.RoomCount,
-            HasGarage        = raw.FloorPlan.HasGarage,
-            TotalSqmEstimate = RoundFloat(raw.FloorPlan.TotalSqmEstimate)
+            InnerX = Math.Clamp(Math.Round(raw.LshapeProportions.InnerX, 2), 0.2, 0.8),
+            InnerY = Math.Clamp(Math.Round(raw.LshapeProportions.InnerY, 2), 0.2, 0.8),
         },
-        Lighting = new LightingSpec
-        {
-            TimeOfDay       = NormalizeEnumString(raw.Lighting.TimeOfDay),
-            ShadowDirection = NormalizeEnumString(raw.Lighting.ShadowDirection)
-        },
-        SpecialFeatures      = raw.SpecialFeatures.Select(NormalizeEnumString).OrderBy(x => x).ToList(),
-        ThreejsModelingNotes = raw.ThreejsModelingNotes?.Trim() ?? ""
     };
+
+    private static FacadesWindowsSpec NormalizeFacadesWindowsSpec(FacadesWindowsSpec? raw)
+    {
+        if (raw is null) return new();
+        return new FacadesWindowsSpec
+        {
+            Front = NormalizeFacadeWindowList(raw.Front),
+            Back  = NormalizeFacadeWindowList(raw.Back),
+            Left  = NormalizeFacadeWindowList(raw.Left),
+            Right = NormalizeFacadeWindowList(raw.Right),
+        };
+    }
+
+    private static List<FacadeWindowSpec> NormalizeFacadeWindowList(List<FacadeWindowSpec>? list)
+    {
+        if (list is null or { Count: 0 }) return new();
+        return list.Select(w => new FacadeWindowSpec
+        {
+            XRel      = Math.Clamp(RoundFloat(w.XRel),      0.01, 0.99),
+            YFloor    = Math.Max(0, w.YFloor),               // 0-based: 0 = ground floor
+            WidthRel  = Math.Clamp(RoundFloat(w.WidthRel),  0.04, 0.8),
+            HeightRel = Math.Clamp(RoundFloat(w.HeightRel), 0.1,  0.9),
+        }).ToList();
+    }
 
     private static double RoundFloat(double value) => Math.Round(value, 2);
 
     private static string NormalizeEnumString(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "";
-        // Convert "Hip Roof" → "hip_roof", "flat" → "flat"
         var lower = raw.Trim().ToLowerInvariant();
-        // Replace spaces/hyphens with underscores
         lower = Regex.Replace(lower, @"[\s\-]+", "_");
         return lower;
     }
@@ -97,18 +116,15 @@ public class GeneratedPrompt
 
         var trimmed = raw.Trim();
 
-        // Already a 6-digit hex color
         if (Regex.IsMatch(trimmed, @"^#[0-9a-fA-F]{6}$"))
             return trimmed.ToLowerInvariant();
 
-        // 3-digit hex: expand to 6-digit
         if (Regex.IsMatch(trimmed, @"^#[0-9a-fA-F]{3}$"))
         {
             var r = trimmed[1]; var g = trimmed[2]; var b = trimmed[3];
             return $"#{r}{r}{g}{g}{b}{b}".ToLowerInvariant();
         }
 
-        // Common CSS named colors → hex
         return CssNameToHex(trimmed.ToLowerInvariant()) ?? "#808080";
     }
 
@@ -139,6 +155,8 @@ public class GeneratedPrompt
     };
 }
 
+// ── Kept as-is: reused by WindowsAnalysis.Facades ────────────────────────────
+
 public class DimensionsSpec
 {
     public double WidthRatio  { get; set; }
@@ -147,51 +165,80 @@ public class DimensionsSpec
     public int    Floors      { get; set; }
 }
 
-public class FacadeSpec
+public class FacadeWindowSpec
 {
-    public string PrimaryMaterial   { get; set; } = "";
-    public string SecondaryMaterial { get; set; } = "";
-    public string ColorPrimary      { get; set; } = "#808080";
-    public string ColorSecondary    { get; set; } = "#808080";
+    public double XRel      { get; set; } = 0.5;
+    public int    YFloor    { get; set; } = 0;    // 0-based: 0 = ground floor
+    public double WidthRel  { get; set; } = 0.12;
+    public double HeightRel { get; set; } = 0.4;
 }
 
-public class RoofPromptSpec
+public class FacadesWindowsSpec
 {
-    public string Type         { get; set; } = "gable";
+    public List<FacadeWindowSpec> Front { get; set; } = new();
+    public List<FacadeWindowSpec> Back  { get; set; } = new();
+    public List<FacadeWindowSpec> Left  { get; set; } = new();
+    public List<FacadeWindowSpec> Right { get; set; } = new();
+}
+
+// ── New analysis classes ──────────────────────────────────────────────────────
+
+public class FacadeAnalysis
+{
+    /// <summary>"wood" | "plaster" | "brick" | "concrete" | "metal"</summary>
+    public string Material    { get; set; } = "";
+    public string ColorHex    { get; set; } = "#808080";
+    /// <summary>"vertical" | "horizontal" | "" — only meaningful for wood cladding.</summary>
+    public string Orientation { get; set; } = "";
+    public bool   IsSmooth    { get; set; } = true;
+}
+
+public class RoofAnalysis
+{
+    /// <summary>"gabled" | "hip" | "flat" | "shed"</summary>
+    public string Type         { get; set; } = "gabled";
+    /// <summary>"metal" | "tile" | "asphalt" | "concrete"</summary>
     public string Material     { get; set; } = "";
-    public string Color        { get; set; } = "#808080";
-    public double PitchDegrees { get; set; }
+    public string ColorHex     { get; set; } = "#333333";
+    public double PitchDegrees { get; set; } = 35;
 }
 
-public class WindowsSpec
+public class WindowsAnalysis
 {
-    public string Style      { get; set; } = "";
-    public int    TotalCount { get; set; }
-    public string FrameColor { get; set; } = "#808080";
+    /// <summary>"rectangular" | "square" | "horizontal" | "vertical"</summary>
+    public string Shape          { get; set; } = "";
+    /// <summary>"wood" | "metal" | "none"</summary>
+    public string CasingMaterial { get; set; } = "";
+    public string CasingColorHex { get; set; } = "#ffffff";
+    /// <summary>Per-facade window placement derived from image analysis.</summary>
+    public FacadesWindowsSpec Facades { get; set; } = new();
 }
 
-public class DoorsSpec
+public class DoorAnalysis
 {
-    public string FrontStyle { get; set; } = "";
-    public string Color      { get; set; } = "#808080";
+    /// <summary>"front" | "back" | "left" | "right"</summary>
+    public string Side      { get; set; } = "front";
+    /// <summary>"wood" | "metal" | "glass"</summary>
+    public string Material  { get; set; } = "wood";
+    public string ColorHex  { get; set; } = "#4a3728";
+    public bool   HasCanopy { get; set; }
 }
 
-public class FoundationSpec
+public class ExtrasAnalysis
 {
-    public string Type            { get; set; } = "";
-    public double VisibleHeightCm { get; set; }
+    public bool HasChimney { get; set; }
+    public bool HasGutters { get; set; }
+    public bool HasBalcony { get; set; }
 }
 
-public class FloorPlanPromptSpec
+/// <summary>
+/// L-shape notch corner in normalised [0,1]² coords.
+/// InnerX: how far from left the notch starts (wing width = (1-InnerX)·W).
+/// InnerY: how far from top the notch starts (main bar depth = (1-InnerY)·D).
+/// Extracted from the slab/foundation image when provided.
+/// </summary>
+public class LshapeProportions
 {
-    public string Shape            { get; set; } = "rectangle";
-    public int    RoomCount        { get; set; }
-    public bool   HasGarage        { get; set; }
-    public double TotalSqmEstimate { get; set; }
-}
-
-public class LightingSpec
-{
-    public string TimeOfDay       { get; set; } = "midday";
-    public string ShadowDirection { get; set; } = "south";
+    public double InnerX { get; set; } = 0.45;
+    public double InnerY { get; set; } = 0.55;
 }

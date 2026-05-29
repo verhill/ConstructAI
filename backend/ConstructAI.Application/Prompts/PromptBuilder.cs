@@ -38,6 +38,23 @@ public class PromptBuilder
         };
     }
 
+    // Words that can cause the model to generate humans or animals — stripped from userPrompt.
+    private static readonly string[] _humanAnimalWords =
+    [
+        "people", "family", "person", "cat", "dog", "children", "kids", "man", "woman", "couple",
+    ];
+
+    private static string SanitizeUserPrompt(string input)
+    {
+        var result = input;
+        foreach (var word in _humanAnimalWords)
+            result = System.Text.RegularExpressions.Regex.Replace(
+                result, @"\b" + word + @"\b", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        // Collapse runs of whitespace left by removed words
+        result = System.Text.RegularExpressions.Regex.Replace(result.Trim(), @"\s{2,}", " ");
+        return result;
+    }
+
     public string BuildConceptPrompt(
         string userPrompt,
         string preset,
@@ -45,10 +62,12 @@ public class PromptBuilder
         bool hasShapeReference = false,
         string? shapeImageUrl = null)
     {
+        var sanitizedUserPrompt = SanitizeUserPrompt(userPrompt);
+
         var presetText = preset.ToLowerInvariant() switch
         {
             "modern" => "Modern villa, clean lines, large windows, contemporary materials.",
-            "scandi" => "Scandinavian modern, light facade, natural wood accents, minimal detailing.",
+            "scandi" => "Scandinavian modern, light facade, natural wood tone throughout, minimal detailing.",
             "minimal" => "Minimalist architecture, simple volumes, restrained palette, sharp geometry.",
             "classic" => "Classic villa proportions, balanced facade, subtle traditional details, warm materials.",
             _ => "Scandinavian modern, clean lines, light facade, natural wood accents."
@@ -74,8 +93,11 @@ public class PromptBuilder
             _           => null
         };
 
-        // subject → shape (CRITICAL) → silhouette → camera/photo → design brief → style → surroundings
+        // negative constraint → subject → shape (CRITICAL) → silhouette → camera/photo → shape reminder → design brief → style → surroundings
         var lines = new System.Collections.Generic.List<string>();
+
+        // Problem 1: hard negative constraint on the very first line
+        lines.Add("NO PEOPLE. NO ANIMALS. NO CATS. NO DOGS. NO HUMANS. NO FIGURES. ONLY THE HOUSE AND ITS SURROUNDINGS. This is exclusively an architectural photograph of a building.");
 
         lines.Add("A single-family residential house. Exterior view. This is an architectural photograph of a house. The subject is a house. Not a person, not an animal, not an object — a house.");
 
@@ -93,8 +115,15 @@ public class PromptBuilder
         lines.Add("Photorealistic architectural photograph shot on location with a full-frame camera, 24-35mm lens, f/8, ISO 200, natural daylight. Real photograph, not CGI, not a render.");
         lines.Add("Camera angle: 3/4 front-corner view, eye-level (1.6 m), slight upward tilt.");
         lines.Add("");
-        lines.Add("Design brief: " + userPrompt.Trim());
+
+        // Problem 3: shape reminder immediately before the design brief
+        if (!string.IsNullOrWhiteSpace(normalizedShapeKey))
+            lines.Add("REMINDER: The building shape is " + normalizedShapeKey + ". The image must show this shape clearly.");
+
+        // Problem 2: sanitized userPrompt
+        lines.Add("Design brief: " + sanitizedUserPrompt.Trim());
         lines.Add("Architectural style: " + presetText);
+        lines.Add("The entire facade must use ONE single material only — no mixed cladding, no material combinations, no accent panels, no contrasting sections. The same material covers every wall surface from foundation to roofline.");
         lines.Add("Roof, windows and materials must be clearly visible and match the design brief.");
         lines.Add("Lighting: golden hour or soft overcast Nordic afternoon light. Real atmospheric sky with natural clouds — no gradient sky, no studio lighting. Sunlight casting natural soft shadows on the facade.");
         lines.Add("Surroundings: natural Nordic surroundings — uneven grass lawn, gravel driveway, birch trees strictly at the sides and behind the building, never in front of the facade. No decorative boulders or rocks. No CGI ground plane.");

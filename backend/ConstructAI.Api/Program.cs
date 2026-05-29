@@ -3,6 +3,7 @@ using ConstructAI.Api.Services;
 using ConstructAI.Api.Storage;
 using ConstructAI.Application.BuildingPermit.Services;
 using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.Services;
 using ConstructAI.Infrastructure.Riksdagen;
 using ConstructAI.Application.Prompt;
 using ConstructAI.Infrastructure;
@@ -11,12 +12,19 @@ using ConstructAI.Infrastructure.Gemini;
 using ConstructAI.Infrastructure.Persistence;
 using ConstructAI.Infrastructure.Persistence.Repositories;
 using ConstructAI.Infrastructure.Services;
+using ConstructAI.Infrastructure.Validation;
 using ConstructAI.Infrastructure.Voyage;
 using Microsoft.EntityFrameworkCore;
+using Serilog;
 using System;
 
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseSerilog((ctx, cfg) => cfg
+    .ReadFrom.Configuration(ctx.Configuration)
+    .Enrich.FromLogContext()
+    .WriteTo.Console());
 
 // Controllers
 builder.Services
@@ -95,6 +103,7 @@ builder.Services.AddHttpClient("Anthropic3D", client =>
 builder.Services.AddSingleton<ICloudinaryImageService, CloudinaryImageService>();
 builder.Services.AddSingleton<IClaude3DPromptService, Claude3DPromptAnalysisService>();
 builder.Services.AddSingleton<IClaude3DGenerationService, Claude3DGenerationService>();
+builder.Services.AddSingleton<IGeometryBuilderService, GeometryBuilderService>();
 
 // Building Permit Chatbot — RAG-pipeline för bygglov och detaljplaner
 builder.Services.AddHttpClient("AnthropicChatBot", client =>
@@ -132,6 +141,11 @@ builder.Services.AddHttpClient("Riksdagen", client =>
 
 builder.Services.AddScoped<ILawSourceProvider, RiksdagenLawSourceProvider>();
 builder.Services.AddScoped<LawIngestionService>();
+
+// House3D schema-validering — laddar schemat en gång vid startup
+var schemaPath = Path.Combine(builder.Environment.ContentRootPath, "Schemas", "house-3d-model.schema.json");
+var schemaJson = await File.ReadAllTextAsync(schemaPath);
+builder.Services.AddSingleton<IHouseSpecValidator>(new JsonSchemaHouseSpecValidator(schemaJson));
 
 var app = builder.Build();
 

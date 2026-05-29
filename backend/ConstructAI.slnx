@@ -3,4 +3,5 @@
   <Project Path="ConstructAI.Application/ConstructAI.Application.csproj" />
   <Project Path="ConstructAI.Domain/ConstructAI.Domain.csproj" />
   <Project Path="ConstructAI.Infrastructure/ConstructAI.Infrastructure.csproj" />
+  <Project Path="ConstructAI.Tests/ConstructAI.Tests.csproj" />
 </Solution>

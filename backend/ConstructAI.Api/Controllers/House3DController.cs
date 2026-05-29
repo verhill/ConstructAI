@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using ConstructAI.Application.Interfaces;
 using ConstructAI.Application.Models.House3D;
+using ConstructAI.Application.Models.Model3D;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -12,79 +13,95 @@ namespace ConstructAI.Api.Controllers;
 [Route("api/house3d")]
 public class House3DController : ControllerBase
 {
-    private static readonly TimeSpan CacheTtl = TimeSpan.FromHours(24);
+    private static readonly TimeSpan  CacheTtl    = TimeSpan.FromHours(24);
+    private static readonly string[]  ValidShapes = ["rectangle", "square", "lshape", "ushape"];
 
-    private readonly ICloudinaryImageService _cloudinaryService;
-    private readonly IClaude3DPromptService  _promptService;
+    private readonly ICloudinaryImageService    _cloudinaryService;
+    private readonly IClaude3DPromptService     _promptService;
     private readonly IClaude3DGenerationService _generationService;
-    private readonly IMemoryCache _cache;
+    private readonly IGeometryBuilderService    _geometryBuilder;
+    private readonly IMemoryCache               _cache;
     private readonly ILogger<House3DController> _logger;
 
     public House3DController(
         ICloudinaryImageService cloudinaryService,
         IClaude3DPromptService promptService,
         IClaude3DGenerationService generationService,
+        IGeometryBuilderService geometryBuilder,
         IMemoryCache cache,
         ILogger<House3DController> logger)
     {
         _cloudinaryService  = cloudinaryService;
         _promptService      = promptService;
         _generationService  = generationService;
+        _geometryBuilder    = geometryBuilder;
         _cache              = cache;
         _logger             = logger;
     }
 
     /// <summary>
-    /// Generates a complete Three.js 3D house model from three Cloudinary image URLs.
-    /// Results are cached for 24 hours using a deterministic cache key.
+    /// Generates a complete 3D house model from a Cloudinary exterior image and a user-chosen shape.
+    /// Step 1: Claude analyzes the exterior image for visual/material properties.
+    /// Step 1b: GeometryBuilderService maps the analysis to HouseGeometry3DResult (shape locked from request).
+    /// Step 2: Claude3DGenerationService produces a mesh-based House3DModel.
+    /// Results are cached 24 hours using a deterministic key.
     /// </summary>
     [HttpPost("generate")]
     [Produces("application/json")]
-    [ProducesResponseType(typeof(House3DModel), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(House3DResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Generate(
         [FromBody] GenerateHouse3DRequest request,
         CancellationToken ct)
     {
-        // 1. Validate all URLs are from Cloudinary
-        var validationError = ValidateUrls(request);
+        var validationError = ValidateRequest(request);
         if (validationError is not null)
             return BadRequest(new { error = validationError });
 
-        var cacheKey = ComputeCacheKey(request.ExteriorUrl, request.PlattaUrl, request.FloorPlanUrl);
+        var cacheKey = ComputeCacheKey(request.ExteriorUrl, request.HouseShape);
 
-        // 2. Cache check
-        if (_cache.TryGetValue(cacheKey, out House3DModel? cached) && cached is not null)
+        if (_cache.TryGetValue(cacheKey, out House3DResponse? cached) && cached is not null)
         {
             _logger.LogInformation("Cache hit for key {CacheKey}", cacheKey);
             return Ok(cached);
         }
 
-        _logger.LogInformation("Cache miss — starting full pipeline for key {CacheKey}", cacheKey);
+        _logger.LogInformation("Cache miss — starting pipeline for key {CacheKey}", cacheKey);
 
-        // 3. Fetch all three images in parallel
-        _logger.LogInformation("Fetching images in parallel...");
-        CloudinaryImage[] images;
+        // Fetch exterior image (always required). Fetch platta image when lshape + URL provided.
+        _logger.LogInformation("Fetching exterior image...");
+        CloudinaryImage exteriorImage;
         try
         {
-            images = await Task.WhenAll(
-                _cloudinaryService.FetchImageAsync(request.ExteriorUrl, ct),
-                _cloudinaryService.FetchImageAsync(request.PlattaUrl, ct),
-                _cloudinaryService.FetchImageAsync(request.FloorPlanUrl, ct));
+            exteriorImage = await _cloudinaryService.FetchImageAsync(request.ExteriorUrl, ct);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to fetch images from Cloudinary");
-            return BadRequest(new { error = $"Kunde inte hämta bilder från Cloudinary: {ex.Message}" });
+            _logger.LogError(ex, "Failed to fetch exterior image from Cloudinary");
+            return BadRequest(new { error = $"Kunde inte hämta exteriörbilden från Cloudinary: {ex.Message}" });
         }
 
-        // 4. Step 1: Image analysis → GeneratedPrompt
-        _logger.LogInformation("Step 1: Analyzing images...");
+        var dummy = new CloudinaryImage();
+        CloudinaryImage plattaImage = dummy;
+        if (request.HouseShape.Equals("lshape", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(request.PlattaUrl) &&
+            request.PlattaUrl.StartsWith("https://res.cloudinary.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogInformation("Fetching platta image for L-shape proportion analysis...");
+            try { plattaImage = await _cloudinaryService.FetchImageAsync(request.PlattaUrl, ct); }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not fetch platta image — L-shape will use default proportions");
+            }
+        }
+
+        // Step 1: Analyze exterior (+ optional platta) image → visual/material analysis
+        _logger.LogInformation("Step 1: Analyzing exterior image...");
         GeneratedPrompt generatedPrompt;
         try
         {
             generatedPrompt = await _promptService.AnalyzeImagesAsync(
-                images[0], images[1], images[2], ct);
+                exteriorImage, plattaImage, dummy, request.ImagenPrompt, ct);
         }
         catch (Exception ex)
         {
@@ -93,18 +110,28 @@ public class House3DController : ControllerBase
                 new { error = $"Bildanalys (steg 1) misslyckades: {ex.Message}" });
         }
 
-        // Normalize before step 2 for determinism
+        // Normalize for determinism, then inject the user's locked house shape.
         var normalizedPrompt = GeneratedPrompt.Normalize(generatedPrompt);
-        _logger.LogInformation("Step 1 complete. Style: {Style}", normalizedPrompt.ArchitecturalStyle);
+        normalizedPrompt.SelectedHouseShape = request.HouseShape.ToLowerInvariant();
+        _logger.LogInformation(
+            "Step 1 complete. Style: {Style}, Shape locked: {Shape}",
+            normalizedPrompt.ArchitecturalStyle, normalizedPrompt.SelectedHouseShape);
 
-        // 5. Step 2: Images + prompt → House3DModel
+        // Step 1b: Pure mapping — no LLM call.
+        var geometry = _geometryBuilder.Build(normalizedPrompt);
+        _logger.LogInformation(
+            "Geometry built: {W}×{D} m, {Floors} floors, footprint={FP}",
+            geometry.Building.WidthM, geometry.Building.DepthM,
+            geometry.Building.Floors, geometry.Building.Footprint);
+
+        // Step 2: Generate Three.js scene (mesh-based model).
         _logger.LogInformation("Step 2: Generating Three.js scene...");
         House3DModel model;
         try
         {
             model = await _generationService.GenerateModelAsync(
-                images, normalizedPrompt,
-                request.ExteriorUrl, request.PlattaUrl, request.FloorPlanUrl, ct);
+                [exteriorImage, dummy, dummy], normalizedPrompt,
+                request.ExteriorUrl, "", "", ct);
         }
         catch (Exception ex)
         {
@@ -113,16 +140,15 @@ public class House3DController : ControllerBase
                 new { error = $"3D-scengenerering (steg 2) misslyckades: {ex.Message}" });
         }
 
-        // 6. Cache result
-        _cache.Set(cacheKey, model, CacheTtl);
+        var response = new House3DResponse { Model = model, Geometry = geometry };
+        _cache.Set(cacheKey, response, CacheTtl);
         _logger.LogInformation(
-            "Pipeline complete. ModelHash: {Hash}. Cached for 24 h.",
-            model.ModelHash);
+            "Pipeline complete. ModelHash: {Hash}. Cached for 24 h.", model.ModelHash);
 
-        return Ok(model);
+        return Ok(response);
     }
 
-    private static string? ValidateUrls(GenerateHouse3DRequest request)
+    private static string? ValidateRequest(GenerateHouse3DRequest request)
     {
         const string cloudinaryPrefix = "https://res.cloudinary.com/";
 
@@ -130,28 +156,38 @@ public class House3DController : ControllerBase
             !request.ExteriorUrl.StartsWith(cloudinaryPrefix, StringComparison.OrdinalIgnoreCase))
             return "exteriorUrl måste börja med https://res.cloudinary.com/";
 
-        if (string.IsNullOrWhiteSpace(request.PlattaUrl) ||
-            !request.PlattaUrl.StartsWith(cloudinaryPrefix, StringComparison.OrdinalIgnoreCase))
-            return "plattaUrl måste börja med https://res.cloudinary.com/";
-
-        if (string.IsNullOrWhiteSpace(request.FloorPlanUrl) ||
-            !request.FloorPlanUrl.StartsWith(cloudinaryPrefix, StringComparison.OrdinalIgnoreCase))
-            return "floorPlanUrl måste börja med https://res.cloudinary.com/";
+        if (!ValidShapes.Contains(request.HouseShape?.ToLowerInvariant() ?? ""))
+            return "houseShape måste vara: rectangle, square, lshape eller ushape";
 
         return null;
     }
 
-    private static string ComputeCacheKey(string exteriorUrl, string plattaUrl, string floorPlanUrl)
+    private static string ComputeCacheKey(string exteriorUrl, string houseShape)
     {
         var hashBytes = SHA256.HashData(
-            Encoding.UTF8.GetBytes(exteriorUrl + "|" + plattaUrl + "|" + floorPlanUrl));
+            Encoding.UTF8.GetBytes(exteriorUrl + "|" + houseShape.ToLowerInvariant()));
         return "house3d_" + Convert.ToHexString(hashBytes);
     }
 }
 
 public class GenerateHouse3DRequest
 {
+    /// <summary>Cloudinary URL for the exterior image. Required.</summary>
     public string ExteriorUrl  { get; set; } = "";
+    /// <summary>Optional — no longer sent to Claude. Kept for backward compatibility.</summary>
     public string PlattaUrl    { get; set; } = "";
+    /// <summary>Optional — no longer sent to Claude. Kept for backward compatibility.</summary>
     public string FloorPlanUrl { get; set; } = "";
+    /// <summary>User-chosen house shape. Locked — never overridden by image analysis.</summary>
+    public string HouseShape   { get; set; } = "rectangle";
+    /// <summary>The Imagen prompt used to generate the concept image. Helps Claude correct material/style when the image deviates from the description.</summary>
+    public string ImagenPrompt { get; set; } = "";
+}
+
+public class House3DResponse
+{
+    /// <summary>Mesh-based scene (raw geometry + materials for direct Three.js rendering).</summary>
+    public House3DModel          Model    { get; set; } = null!;
+    /// <summary>Architectural spec for SceneBuilder/House3DViewer rendering with PBR textures and CSG windows.</summary>
+    public HouseGeometry3DResult Geometry { get; set; } = null!;
 }

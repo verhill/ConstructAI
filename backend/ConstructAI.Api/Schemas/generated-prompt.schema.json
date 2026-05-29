@@ -55,11 +55,19 @@
     "windows": {
       "type": "object",
       "required": ["style", "totalCount", "frameColor"],
-      "additionalProperties": false,
       "properties": {
         "style":      { "type": "string" },
         "totalCount": { "type": "integer", "minimum": 0, "maximum": 50 },
-        "frameColor": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }
+        "frameColor": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+        "facades": {
+          "type": "object",
+          "properties": {
+            "front": { "$ref": "#/definitions/facadeWindowList" },
+            "back":  { "$ref": "#/definitions/facadeWindowList" },
+            "left":  { "$ref": "#/definitions/facadeWindowList" },
+            "right": { "$ref": "#/definitions/facadeWindowList" }
+          }
+        }
       }
     },
     "doors": {
@@ -102,5 +110,20 @@
     },
     "specialFeatures":      { "type": "array", "items": { "type": "string" } },
     "threejsModelingNotes": { "type": "string" }
+  },
+  "definitions": {
+    "facadeWindowList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["xRel", "yFloor", "widthRel", "heightRel"],
+        "properties": {
+          "xRel":      { "type": "number", "minimum": 0, "maximum": 1 },
+          "yFloor":    { "type": "integer", "minimum": 1 },
+          "widthRel":  { "type": "number", "minimum": 0.01, "maximum": 0.9 },
+          "heightRel": { "type": "number", "minimum": 0.1, "maximum": 0.9 }
+        }
+      }
+    }
   }
 }

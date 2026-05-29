@@ -240,12 +240,14 @@ export interface LShapeRoofParams {
 
 export function lshapeRoofParams(
   W: number, D: number, wallH: number, tanP: number,
+  innerX?: number, innerY?: number,
 ): LShapeRoofParams {
-  // Härleds från LSHAPE_INNER_X/Y (definierade nedan i denna fil).
-  const xInner = (LSHAPE_INNER_X - 0.5) * W;
-  const zInner = -(LSHAPE_INNER_Y - 0.5) * D;
-  const mD = (1 - LSHAPE_INNER_Y) * D;
-  const wW = (1 - LSHAPE_INNER_X) * W;
+  const ix = innerX ?? LSHAPE_INNER_X;
+  const iy = innerY ?? LSHAPE_INNER_Y;
+  const xInner = (ix - 0.5) * W;
+  const zInner = -(iy - 0.5) * D;
+  const mD = (1 - iy) * D;
+  const wW = (1 - ix) * W;
   const midZmain = (-D / 2 + zInner) / 2;
   const midXwing = (xInner + W / 2) / 2;
   const halfSpan = Math.min(mD, wW) / 2;
@@ -281,8 +283,9 @@ export function lshapeHipEndpoints(
 export function buildLShapeRoofGeometry(
   W: number, D: number,
   wallH: number, oh: number, tanP: number,
+  innerX?: number, innerY?: number,
 ): THREE.BufferGeometry {
-  const p = lshapeRoofParams(W, D, wallH, tanP);
+  const p = lshapeRoofParams(W, D, wallH, tanP, innerX, innerY);
   const { xInner, zInner, midZmain, midXwing, hU } = p;
 
   // ── 11 unika världspunkter ──────────────────────────────────────────────
@@ -353,13 +356,16 @@ export type Point2D = [number, number];
 export const LSHAPE_INNER_X = 0.45;
 export const LSHAPE_INNER_Y = 0.55;
 
-export function getFootprintPoints(shapeKey: string): Point2D[] {
+export function getFootprintPoints(shapeKey: string, innerX?: number, innerY?: number): Point2D[] {
   switch (shapeKey.toLowerCase()) {
-    case "lshape":
+    case "lshape": {
+      const ix = innerX ?? LSHAPE_INNER_X;
+      const iy = innerY ?? LSHAPE_INNER_Y;
       return [
-        [0, LSHAPE_INNER_Y], [LSHAPE_INNER_X, LSHAPE_INNER_Y], [LSHAPE_INNER_X, 0],
+        [0, iy], [ix, iy], [ix, 0],
         [1, 0], [1, 1], [0, 1],
       ];
+    }
     case "ushape":
       return [
         [0, 0], [1, 0], [1, 1],
@@ -379,14 +385,16 @@ export interface RectVolume {
 
 export function decomposeToRectVolumes(
   shapeKey: string, W: number, D: number,
+  innerX?: number, innerY?: number,
 ): RectVolume[] {
   switch (shapeKey.toLowerCase()) {
     case "lshape": {
-      // Härleds från LSHAPE_INNER_*. Main bar är BAK (z negativ) efter rotateX.
-      const mainDepth = (1 - LSHAPE_INNER_Y) * D;  // bak-strip djup
-      const wingDepth = LSHAPE_INNER_Y * D;        // fram-vinge djup
-      const wingWidth = (1 - LSHAPE_INNER_X) * W;  // vinge bredd
-      const innerXWorld = (LSHAPE_INNER_X - 0.5) * W;
+      const ix = innerX ?? LSHAPE_INNER_X;
+      const iy = innerY ?? LSHAPE_INNER_Y;
+      const mainDepth = (1 - iy) * D;
+      const wingDepth = iy * D;
+      const wingWidth = (1 - ix) * W;
+      const innerXWorld = (ix - 0.5) * W;
       return [
         { cx: 0,                             cz: -(D / 2 - mainDepth / 2), width: W,         depth: mainDepth },
         { cx: (innerXWorld + W / 2) / 2,     cz:  (D / 2 - wingDepth / 2), width: wingWidth, depth: wingDepth },
@@ -410,8 +418,9 @@ export function decomposeToRectVolumes(
 
 export function buildFootprintShape(
   shapeKey: string, W: number, D: number,
+  innerX?: number, innerY?: number,
 ): THREE.Shape {
-  const pts = getFootprintPoints(shapeKey);
+  const pts = getFootprintPoints(shapeKey, innerX, innerY);
   const s = new THREE.Shape();
   pts.forEach(([x, z], i) => {
     const px = (x - 0.5) * W;

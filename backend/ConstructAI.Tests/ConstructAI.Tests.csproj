@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk"    Version="17.12.0" />
+    <PackageReference Include="xunit"                     Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <!-- Pin EF Core to match Infrastructure; prevents MSB3277 version-conflict warning -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ConstructAI.Application/ConstructAI.Application.csproj" />
+    <ProjectReference Include="../ConstructAI.Infrastructure/ConstructAI.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <!-- Länka schemat från API-projektet; kopieras till bin/ vid build -->
+  <ItemGroup>
+    <None Include="../ConstructAI.Api/Schemas/house-3d-model.schema.json"
+          Link="Schemas/house-3d-model.schema.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

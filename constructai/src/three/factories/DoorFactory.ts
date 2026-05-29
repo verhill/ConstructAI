@@ -39,6 +39,7 @@ export class DoorFactory {
       pz = innerZ + 0.005;
       // xRel ∈ [0, 1] mappas till bar's south face x-range [-W/2, innerX]
       px = -W / 2 + spec.door.xRel * (innerX - (-W / 2));
+      console.log('[door1] door placed', JSON.stringify({ side: 'step_front', x: +px.toFixed(2), z: +pz.toFixed(2), widthM: dW, heightM: dH, xRel: spec.door.xRel, innerX: +innerX.toFixed(2), innerZ: +innerZ.toFixed(2) }));
     } else {
       switch (placement.side) {
         case "front":
