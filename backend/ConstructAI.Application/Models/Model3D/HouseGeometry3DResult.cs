@@ -140,4 +140,6 @@ public record Meta3D
 {
     public string Style { get; init; } = "modern";
     public string Description { get; init; } = "";
+    /// <summary>Uppskattat byggår (t.ex. 1985). Null om okänt.</summary>
+    public int? BuildYear { get; init; }
 }

@@ -512,10 +512,18 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         if (!root.TryGetProperty("meta", out var m))
             return new Meta3D();
 
+        int? buildYear = null;
+        if (m.TryGetProperty("buildYear", out var byEl) && byEl.ValueKind == JsonValueKind.Number)
+        {
+            var y = byEl.GetInt32();
+            if (y >= 1900 && y <= 2030) buildYear = y;
+        }
+
         return new Meta3D
         {
-            Style = GetString(m, "style", "modern"),
-            Description = GetString(m, "description", "")
+            Style       = GetString(m, "style", "modern"),
+            Description = GetString(m, "description", ""),
+            BuildYear   = buildYear,
         };
     }
 
@@ -623,7 +631,8 @@ public sealed class Claude3DModelService : I3DModelGenerationService
           "patio": { "wall": "front", "widthM": 5.0, "depthM": 2.5 },
           "meta": {
             "style": "modern",
-            "description": "Modern villa med sadeltak och ljus fasad"
+            "description": "Modern villa med sadeltak och ljus fasad",
+            "buildYear": 2015
           }
         }
 
@@ -704,6 +713,11 @@ public sealed class Claude3DModelService : I3DModelGenerationService
           Om ingen ytterdörr är synlig: placera en rimlig dörr med xRel=0.50.
         - patio: uteplatts-/terrassplatta utanför ytterdörren (null om ingen terrass syns).
           wall: samma fasad som dörren. widthM: plattans bredd längs fasaden. depthM: djup ut från huset.
+        - meta.style: arkitektonisk stil ("modern", "scandi", "classic" etc.)
+        - meta.description: kort beskrivning av huset på svenska (en mening)
+        - meta.buildYear: uppskattat byggår baserat på arkitektonisk stil och detaljer (heltal 1900–2030).
+          Ledtrådar: platt tak + stora fönster → ofta 1960–1985 eller 2005+; sadeltak + träpanel → 1950–2000;
+          klassisk villa → 1910–1960; minimalistisk betong → 2010+. Anpassa efter fasadmaterial och takform.
 
         Analysera bilderna noggrant och följ analysen i instruktionerna. Returnera nu ENBART JSON.
         """;

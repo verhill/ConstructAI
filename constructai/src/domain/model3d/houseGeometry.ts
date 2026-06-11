@@ -57,6 +57,8 @@ export interface Patio3D {
 export interface Meta3D {
   style: string;
   description: string;
+  /** Uppskattat byggår (t.ex. 1985). Undefined om backend ej genererat det. */
+  buildYear?: number;
 }
 
 /**

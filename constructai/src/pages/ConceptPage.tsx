@@ -1027,6 +1027,11 @@ export default function ConceptPage() {
                           />
                           Tak
                         </span>
+                        {model3dData.meta.buildYear != null && (
+                          <span className="border border-line bg-paper px-2.5 py-1 font-grotesk text-[11px] text-ink-soft">
+                            Byggår {model3dData.meta.buildYear}
+                          </span>
+                        )}
                       </div>
                     </>
                   )}

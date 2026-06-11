@@ -17,6 +17,9 @@ public class GeminiImageService : IImageGenerationService
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
+    // Backoff för transienta fel (503 m.fl.). Antal element = antal retries.
+    private static readonly int[] RetryDelaysMs = [1000, 3000, 5000];
+
     public GeminiImageService(IHttpClientFactory httpClientFactory, IConfiguration config)
     {
         _httpClientFactory = httpClientFactory;
@@ -54,17 +57,32 @@ public class GeminiImageService : IImageGenerationService
             }
         };
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, url);
-        req.Content = new StringContent(
-            JsonSerializer.Serialize(payload, JsonOptions),
-            Encoding.UTF8,
-            "application/json");
+        var body = JsonSerializer.Serialize(payload, JsonOptions);
 
-        using var resp = await client.SendAsync(req, ct);
-        var raw = await resp.Content.ReadAsStringAsync(ct);
+        string raw = string.Empty;
+        for (var attempt = 0; ; attempt++)
+        {
+            // Ny request per försök – HttpRequestMessage får inte återanvändas.
+            using var req = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
 
-        if (!resp.IsSuccessStatusCode)
+            using var resp = await client.SendAsync(req, ct);
+            raw = await resp.Content.ReadAsStringAsync(ct);
+
+            if (resp.IsSuccessStatusCode)
+                break;
+
+            // Försök igen vid transienta fel (503 Service Unavailable) tills retries är slut.
+            if ((int)resp.StatusCode == 503 && attempt < RetryDelaysMs.Length)
+            {
+                await Task.Delay(RetryDelaysMs[attempt], ct);
+                continue;
+            }
+
             throw new InvalidOperationException($"Gemini Imagen error {(int)resp.StatusCode}: {raw}");
+        }
 
         using var doc = JsonDocument.Parse(raw);
 

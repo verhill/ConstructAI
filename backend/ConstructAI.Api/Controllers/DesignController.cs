@@ -3,6 +3,7 @@ using ConstructAI.Api.Models.FloorPlan;
 using ConstructAI.Api.Services;
 using ConstructAI.Application.Interfaces;
 using ConstructAI.Application.Models.FloorPlan;
+using ConstructAI.Application.Models.Image;
 using ConstructAI.Application.Prompt;
 using ConstructAI.Infrastructure.Persistence;
 using ConstructAI.Infrastructure.Persistence.Entities;
@@ -69,8 +70,20 @@ public class DesignController : ControllerBase
             houseShapeKey,
             hasShapeReference: !string.IsNullOrWhiteSpace(shapeImageUrl),
             shapeImageUrl: shapeImageUrl);
-        var imageResult = await _imageService.GenerateConceptImageAsync(
-            finalPrompt, size, ct, shapeImageUrl: shapeImageUrl);
+        ConceptImageGenerationResult imageResult;
+        try
+        {
+            imageResult = await _imageService.GenerateConceptImageAsync(
+                finalPrompt, size, ct, shapeImageUrl: shapeImageUrl);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("503"))
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "Bildgenerering är tillfälligt otillgänglig. Försök igen om en stund.",
+                retryable = true
+            });
+        }
 
         var conceptId = Guid.NewGuid();
         var seed = StableSeed(conceptId.ToString("N"));

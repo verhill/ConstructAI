@@ -67,7 +67,7 @@ public sealed class GeometryBuilderService : IGeometryBuilderService
             Facades      = MapFacades(prompt.Windows.Facades),
             Volumes      = new(),
             Door         = new Door3D { Wall = entranceSide, XRel = 0.5, WidthM = 0.95, HeightM = 2.1 },
-            Meta         = new Meta3D { Style = prompt.ArchitecturalStyle, Description = "" },
+            Meta         = new Meta3D { Style = prompt.ArchitecturalStyle, Description = "", BuildYear = EstimateBuildYear(prompt.ArchitecturalStyle) },
             ExteriorMaterial = exteriorKey,
             RoofMaterial     = roofKey,
             WindowStyle      = windowStyle,
@@ -193,6 +193,18 @@ public sealed class GeometryBuilderService : IGeometryBuilderService
             return "concrete_grey";
         return "dark_metal";
     }
+
+    // ── Byggår-uppskattning baserat på arkitektonisk stil ────────────────────────
+
+    private static int EstimateBuildYear(string style) => style.ToLowerInvariant() switch
+    {
+        "modern" or "minimalist" or "minimalistisk" or "contemporary" => 2012,
+        "scandi" or "scandinavian" or "skandinavisk" or "nordic"       => 1998,
+        "classic" or "klassisk" or "traditional" or "traditionell"     => 1948,
+        "industrial" or "industriell"                                  => 2018,
+        "cottage" or "stuga" or "rustic" or "lantlig"                  => 1965,
+        _                                                              => 2005,
+    };
 
     private static double HexLuminance(string hex)
     {
