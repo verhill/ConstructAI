@@ -20,7 +20,7 @@
         "Bash(cmd //c \"taskkill /PID 39616 /F\")",
         "Bash(dotnet add *)",
         "PowerShell($PWD.Path; Test-Path tsconfig.json; Test-Path constructai\\\\tsconfig.json)",
-        "Read(//c/Users/hillv/OneDrive/SUP VT26/ConstructAI/constructai/**)",
+        "Read(//c/Users/hillv/OneDrive/SUP VT26/ConstructAI/frontend/**)",
         "Bash(npx tsc *)",
         "Bash(echo \"EXIT=$?\")",
         "Bash(npx vitest *)",

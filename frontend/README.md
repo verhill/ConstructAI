@@ -1,73 +1,33 @@
-# React + TypeScript + Vite
+# ConstructAI – frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19, TypeScript, Vite, Tailwind CSS och React Three Fiber. Se
+[projektets README](../README.md) för översikt och installation.
 
-Currently, two official plugins are available:
+## Struktur
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+| Mapp | Innehåll |
+|---|---|
+| `src/app/` | Ingång (`main.tsx`), routing (`App.tsx`) och globala stilar |
+| `src/features/home/` | Startsidan |
+| `src/features/design/` | `ConceptPage` med planlösnings- och 3D-vyer |
+| `src/features/building-permit-chat/` | Bygglovschatten som visas på alla sidor |
+| `src/three/` | Deterministisk 3D-motor: `SceneBuilder` och factories |
+| `src/shared/contracts/` | Typer som speglar backendens API, bland annat `HouseGeometry3D` |
 
-## React Compiler
+Beroenden går i en riktning: `features → three → shared`. Koden i `three/` och `shared/`
+importerar aldrig från `features/`.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+`houseGeometry.ts` måste hållas i synk med `HouseGeometry3D` i backend.
 
-## Expanding the ESLint configuration
+## Kommandon
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```powershell
+npm install
+npm run dev      # utvecklingsserver på http://localhost:5173
+npm run build    # typkontroll och produktionsbygge
+npm run lint     # ESLint
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Backend förväntas på `http://localhost:5162`.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+Vite varnar för en chunk på ungefär 1,2 MB vid bygget. Den kommer från Three.js och är väntad.

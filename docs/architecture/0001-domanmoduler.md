@@ -38,15 +38,14 @@ leta i många mappar. Frontend hade samma problem med `pages/`, `components/` oc
 - "Alla Claude-anrop på ett ställe" finns inte längre. Delad kunskap om samplingparametrar
   ligger i `Infrastructure/Common/AnthropicSamplingSupport.cs`.
 
-## Borttagningskandidater
+## Borttagen kod
 
-Följande kod refereras inte från någon annan kod och kan tas bort i ett separat beslut:
+Följande togs bort i ett städpass 2026-10-21 eftersom ingen annan kod refererade den:
 
-- `backend/ConstructAI.Domain/Design/Concept.cs` och `FloorPlan.cs`. Persistensen använder
-  `ConceptEntity` och `FloorPlanEntity` i Infrastructure.
-- `backend/ConstructAI.Infrastructure/Design/Legacy/*`. OpenAI-tjänsterna är inte registrerade i DI.
-- `frontend/.claude/worktrees/intelligent-colden-ecf7a1/`. En incheckad kopia av repot från
-  en gammal worktree, med 154 filer.
+- Domain-klasserna `Concept` och `FloorPlan`. Persistensen använder `ConceptEntity` och
+  `FloorPlanEntity` i Infrastructure. Domain har därför ingen `Design`-mapp.
+- OpenAI-tjänsterna för bild och planlösning, som inte var registrerade i DI.
+- En incheckad kopia av repot under `frontend/.claude/worktrees/`, med 154 filer.
 
 ## Framtida förstärkning
 

@@ -19,5 +19,5 @@ Berörda filer:
 - `backend/ConstructAI.Application/Models/Model3D/HouseGeometry3DResult.cs` — Meta3D record
 - `backend/ConstructAI.Infrastructure/Anthropic/Claude3DModelService.cs` — ParseMeta + system-prompt
 - `backend/ConstructAI.Application/Services/GeometryBuilderService.cs` — deterministisk pipeline
-- `constructai/src/domain/model3d/houseGeometry.ts` — Meta3D interface
-- `constructai/src/pages/ConceptPage.tsx` — informationspanel (rad ~1030)
+- `frontend/src/shared/contracts/houseGeometry.ts` — Meta3D interface
+- `frontend/src/features/design/ConceptPage.tsx` — informationspanel (rad ~1030)
