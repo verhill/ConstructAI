@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.BuildingPermit.Interfaces;
 
 /// <summary>
 /// Anger hur texten ska användas — Voyage AI ger bättre träffar när

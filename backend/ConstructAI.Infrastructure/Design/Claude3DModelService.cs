@@ -1,10 +1,11 @@
 using System.Text;
 using System.Text.Json;
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Application.Models.Model3D;
+using ConstructAI.Application.Design.Interfaces;
+using ConstructAI.Application.Design.Models;
+using ConstructAI.Infrastructure.Common;
 using Microsoft.Extensions.Configuration;
 
-namespace ConstructAI.Infrastructure.Anthropic;
+namespace ConstructAI.Infrastructure.Design;
 
 /// <summary>
 /// LEGACY pipeline — called by DesignController (POST /api/design/{ref}/model3d).

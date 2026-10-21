@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.House3D.Interfaces;
 
 public sealed record HouseSpecValidationResult(bool IsValid, IReadOnlyList<string> Errors)
 {

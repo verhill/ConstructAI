@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Models.FloorPlan;
+namespace ConstructAI.Application.Design.Models;
 
 public sealed class FloorPlanSvgResult
 {

@@ -1,6 +1,6 @@
 using ConstructAI.Application.BuildingPermit.DTOs;
 
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.BuildingPermit.Interfaces;
 
 /// <summary>
 /// Orchestrerar RAG-flödet för bygglovsfrågor och indexering av kunskapsbasen.

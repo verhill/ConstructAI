@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Models.Model3D;
+namespace ConstructAI.Application.Design.Models;
 
 public record HouseGeometry3DResult
 {

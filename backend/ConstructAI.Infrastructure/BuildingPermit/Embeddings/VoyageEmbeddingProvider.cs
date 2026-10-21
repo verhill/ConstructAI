@@ -3,11 +3,11 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace ConstructAI.Infrastructure.Voyage;
+namespace ConstructAI.Infrastructure.BuildingPermit.Embeddings;
 
 /// <summary>
 /// Anropar Voyage AI Embeddings API (https://api.voyageai.com/v1/embeddings)

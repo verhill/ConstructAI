@@ -3,11 +3,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Application.Models.FloorPlan;
+using ConstructAI.Application.Design.Interfaces;
+using ConstructAI.Application.Design.Models;
 using Microsoft.Extensions.Configuration;
 
-namespace ConstructAI.Infrastructure.Anthropic;
+namespace ConstructAI.Infrastructure.Design;
 
 public sealed class ClaudeFloorPlanService : IFloorPlanGenerationService
 {

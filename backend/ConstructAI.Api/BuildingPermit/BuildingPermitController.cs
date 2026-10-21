@@ -1,8 +1,8 @@
 using ConstructAI.Application.BuildingPermit.DTOs;
-using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 
-namespace ConstructAI.Api.Controllers;
+namespace ConstructAI.Api.BuildingPermit;
 
 /// <summary>
 /// Exponerar bygglovschatboten via REST API.

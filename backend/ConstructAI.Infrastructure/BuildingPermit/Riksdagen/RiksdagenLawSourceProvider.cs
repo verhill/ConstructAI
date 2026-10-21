@@ -3,11 +3,11 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace ConstructAI.Infrastructure.Riksdagen;
+namespace ConstructAI.Infrastructure.BuildingPermit.Riksdagen;
 
 /// <summary>
 /// Hämtar gällande lagtext från riksdagens öppna API (data.riksdagen.se).

@@ -1,6 +1,6 @@
-using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 
-namespace ConstructAI.Infrastructure.Providers;
+namespace ConstructAI.Infrastructure.BuildingPermit.Embeddings;
 
 /// <summary>
 /// Placeholder-implementation av IEmbeddingProvider som genererar deterministiska

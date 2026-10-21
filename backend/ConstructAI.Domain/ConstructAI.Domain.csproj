@@ -4,6 +4,8 @@
     <TargetFramework>net9.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- Namespaces låsta: EF-migrationer refererar ConstructAI.Domain.Entities.KnowledgeChunk som sträng. -->
+    <NoWarn>$(NoWarn);IDE0130</NoWarn>
   </PropertyGroup>
 
 </Project>

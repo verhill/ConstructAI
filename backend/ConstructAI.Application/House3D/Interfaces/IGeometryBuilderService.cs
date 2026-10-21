@@ -1,7 +1,7 @@
-using ConstructAI.Application.Models.House3D;
-using ConstructAI.Application.Models.Model3D;
+using ConstructAI.Application.Design.Models;
+using ConstructAI.Application.House3D.Models;
 
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.House3D.Interfaces;
 
 public interface IGeometryBuilderService
 {

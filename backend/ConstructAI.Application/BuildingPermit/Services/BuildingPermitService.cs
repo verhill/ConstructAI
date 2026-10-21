@@ -1,6 +1,6 @@
 using ConstructAI.Application.BuildingPermit.DTOs;
-using ConstructAI.Application.Interfaces;
 using ConstructAI.Domain.Entities;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using Microsoft.Extensions.Configuration;
 
 namespace ConstructAI.Application.BuildingPermit.Services;

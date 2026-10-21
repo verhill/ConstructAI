@@ -1,6 +1,6 @@
 ﻿using System.Collections.Concurrent;
 
-namespace ConstructAI.Api.Storage;
+namespace ConstructAI.Api.Design;
 
 public sealed record ConceptRecord(
     string ConceptId,

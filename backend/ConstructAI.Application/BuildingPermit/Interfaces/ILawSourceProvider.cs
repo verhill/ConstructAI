@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.BuildingPermit.Interfaces;
 
 /// <summary>
 /// Abstraherar hämtning av lagtext från en extern källa (t.ex. riksdagen.se).

@@ -1,6 +1,6 @@
-using ConstructAI.Application.Models.Model3D;
+using ConstructAI.Application.Design.Models;
 
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.Design.Interfaces;
 
 public interface I3DModelGenerationService
 {

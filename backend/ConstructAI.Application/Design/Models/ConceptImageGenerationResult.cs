@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Models.Image;
+namespace ConstructAI.Application.Design.Models;
 
 public sealed class ConceptImageGenerationResult
 {

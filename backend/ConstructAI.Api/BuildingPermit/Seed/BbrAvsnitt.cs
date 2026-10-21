@@ -1,6 +1,6 @@
 using ConstructAI.Domain.Enums;
 
-namespace ConstructAI.Api.Seed.BuildingPermit;
+namespace ConstructAI.Api.BuildingPermit.Seed;
 
 /// <summary>
 /// Seed-data för Boverkets byggregler (BBR), BFS 2011:6 med ändringar.

@@ -1,10 +1,11 @@
-using ConstructAI.Application.Interfaces;
 using ConstructAI.Domain.Entities;
 using ConstructAI.Domain.Enums;
+using ConstructAI.Application.BuildingPermit.Interfaces;
+using ConstructAI.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
-namespace ConstructAI.Infrastructure.Persistence.Repositories;
+namespace ConstructAI.Infrastructure.BuildingPermit;
 
 /// <summary>
 /// EF Core-implementation av IKnowledgeRepository.

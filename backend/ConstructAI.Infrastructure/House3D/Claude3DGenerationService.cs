@@ -3,12 +3,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Application.Models.House3D;
+using ConstructAI.Application.House3D.Interfaces;
+using ConstructAI.Application.House3D.Models;
+using ConstructAI.Infrastructure.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace ConstructAI.Infrastructure.Anthropic;
+namespace ConstructAI.Infrastructure.House3D;
 
 /// <summary>
 /// NEW pipeline — called by House3DController (POST /api/house3d/generate).

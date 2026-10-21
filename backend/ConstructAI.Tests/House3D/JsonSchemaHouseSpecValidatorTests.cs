@@ -1,7 +1,7 @@
-using ConstructAI.Infrastructure.Validation;
+using ConstructAI.Infrastructure.House3D;
 using Xunit;
 
-namespace ConstructAI.Tests;
+namespace ConstructAI.Tests.House3D;
 
 public class JsonSchemaHouseSpecValidatorTests
 {

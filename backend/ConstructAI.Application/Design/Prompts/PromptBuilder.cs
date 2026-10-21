@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Prompt;
+namespace ConstructAI.Application.Design.Prompts;
 
 public class PromptBuilder
 {

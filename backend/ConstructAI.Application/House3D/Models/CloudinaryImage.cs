@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Models.House3D;
+namespace ConstructAI.Application.House3D.Models;
 
 public class CloudinaryImage
 {

@@ -1,11 +1,10 @@
 ﻿using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Application.Models.FloorPlan;
+using ConstructAI.Application.Design.Models;
 using Microsoft.Extensions.Configuration;
 
-namespace ConstructAI.Infrastructure.OpenAI.FloorPlan;
+namespace ConstructAI.Infrastructure.Design.Legacy;
 
 // Ersatt av ClaudeFloorPlanService – behålls som referens men registreras inte längre i DI
 public sealed class OpenAIFloorPlanGenerationService

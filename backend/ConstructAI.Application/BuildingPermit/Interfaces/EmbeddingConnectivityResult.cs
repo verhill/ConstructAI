@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.BuildingPermit.Interfaces;
 
 /// <summary>
 /// Resultat från ett hälsokontrollanrop mot embedding-providern.

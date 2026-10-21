@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace ConstructAI.Infrastructure.Anthropic;
+namespace ConstructAI.Infrastructure.Common;
 
 /// <summary>
 /// Avgör om en Anthropic-modell accepterar samplingparametrar.

@@ -1,4 +1,4 @@
-namespace ConstructAI.Api.Models.FloorPlan;
+namespace ConstructAI.Api.Design.Models;
 
 public sealed class RotateFloorPlanRequest
 {

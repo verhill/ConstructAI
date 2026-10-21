@@ -1,7 +1,7 @@
 ﻿using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
 
-namespace ConstructAI.Api.Services;
+namespace ConstructAI.Api.Design;
 
 public interface IImageStore
 {

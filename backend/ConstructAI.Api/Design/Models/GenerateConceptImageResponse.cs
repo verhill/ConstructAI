@@ -1,4 +1,4 @@
-namespace ConstructAI.Api.Models;
+namespace ConstructAI.Api.Design.Models;
 
 public sealed record GenerateConceptImageResponse(
     string ConceptId,

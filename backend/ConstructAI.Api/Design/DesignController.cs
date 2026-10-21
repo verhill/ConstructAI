@@ -1,17 +1,14 @@
-﻿using ConstructAI.Api.Models;
-using ConstructAI.Api.Models.FloorPlan;
-using ConstructAI.Api.Services;
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Application.Models.FloorPlan;
-using ConstructAI.Application.Models.Image;
-using ConstructAI.Application.Prompt;
-using ConstructAI.Infrastructure.Persistence;
+﻿using ConstructAI.Infrastructure.Persistence;
 using ConstructAI.Infrastructure.Persistence.Entities;
+using ConstructAI.Api.Design.Models;
+using ConstructAI.Application.Design.Interfaces;
+using ConstructAI.Application.Design.Models;
+using ConstructAI.Application.Design.Prompts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
-namespace ConstructAI.Api.Controllers;
+namespace ConstructAI.Api.Design;
 
 [ApiController]
 [Route("api/design")]

@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using ConstructAI.Application.BuildingPermit.DTOs;
-using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using Microsoft.Extensions.Logging;
 
-namespace ConstructAI.Api.Seed.BuildingPermit;
+namespace ConstructAI.Api.BuildingPermit.Seed;
 
 /// <summary>
 /// Seeder för kunskapsbasen — indexerar PBL 9 kap., BBR-avsnitt och allmänna

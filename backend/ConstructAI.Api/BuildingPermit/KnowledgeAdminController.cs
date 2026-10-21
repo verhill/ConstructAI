@@ -1,10 +1,10 @@
-using ConstructAI.Api.Seed.BuildingPermit;
 using ConstructAI.Application.BuildingPermit.DTOs;
 using ConstructAI.Application.BuildingPermit.Services;
-using ConstructAI.Application.Interfaces;
+using ConstructAI.Api.BuildingPermit.Seed;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 
-namespace ConstructAI.Api.Controllers;
+namespace ConstructAI.Api.BuildingPermit;
 
 /// <summary>
 /// Admin-endpoint för att indexera lagtextavsnitt och detaljplanutdrag

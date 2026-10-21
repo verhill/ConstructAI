@@ -1,8 +1,8 @@
-using ConstructAI.Application.Models.House3D;
-using ConstructAI.Application.Services;
+using ConstructAI.Application.House3D.Models;
+using ConstructAI.Application.House3D.Services;
 using Xunit;
 
-namespace ConstructAI.Tests;
+namespace ConstructAI.Tests.House3D;
 
 public class GeometryBuilderServiceTests
 {

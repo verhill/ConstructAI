@@ -3,12 +3,11 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Infrastructure.Prompts;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace ConstructAI.Infrastructure.Anthropic;
+namespace ConstructAI.Infrastructure.BuildingPermit;
 
 /// <summary>
 /// Skickar bygglovsfrågor till Claude (claude-sonnet-4-6) via Anthropic Messages API.

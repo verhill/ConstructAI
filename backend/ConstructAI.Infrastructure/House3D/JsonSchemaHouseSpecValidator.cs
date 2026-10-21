@@ -1,7 +1,7 @@
-using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.House3D.Interfaces;
 using NJsonSchema;
 
-namespace ConstructAI.Infrastructure.Validation;
+namespace ConstructAI.Infrastructure.House3D;
 
 public sealed class JsonSchemaHouseSpecValidator : IHouseSpecValidator
 {

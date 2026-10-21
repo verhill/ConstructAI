@@ -1,6 +1,6 @@
 using ConstructAI.Domain.Enums;
 
-namespace ConstructAI.Api.Seed.BuildingPermit;
+namespace ConstructAI.Api.BuildingPermit.Seed;
 
 /// <summary>
 /// Seed-data med pedagogiska översikter av bygglovsprocessen och relaterade regler.

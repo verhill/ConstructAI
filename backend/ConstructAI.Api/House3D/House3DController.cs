@@ -1,13 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Application.Models.House3D;
-using ConstructAI.Application.Models.Model3D;
+using ConstructAI.Application.Design.Models;
+using ConstructAI.Application.House3D.Interfaces;
+using ConstructAI.Application.House3D.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 
-namespace ConstructAI.Api.Controllers;
+namespace ConstructAI.Api.House3D;
 
 [ApiController]
 [Route("api/house3d")]

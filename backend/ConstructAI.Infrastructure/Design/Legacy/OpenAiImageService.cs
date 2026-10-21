@@ -2,11 +2,11 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Application.Models.Image;
+using ConstructAI.Application.Design.Interfaces;
+using ConstructAI.Application.Design.Models;
 using Microsoft.Extensions.Configuration;
 
-namespace ConstructAI.Infrastructure.OpenAI;
+namespace ConstructAI.Infrastructure.Design.Legacy;
 
 public class OpenAiImageService : IImageGenerationService
 {

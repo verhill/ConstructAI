@@ -1,6 +1,6 @@
-using ConstructAI.Application.Models.House3D;
+using ConstructAI.Application.House3D.Models;
 
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.House3D.Interfaces;
 
 public interface IClaude3DPromptService
 {

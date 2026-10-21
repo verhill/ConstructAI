@@ -1,4 +1,4 @@
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.BuildingPermit.Interfaces;
 
 /// <summary>
 /// Abstraherar kommunikation med en LLM för bygglovsrelaterade frågor.

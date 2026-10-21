@@ -1,4 +1,4 @@
-namespace ConstructAI.Infrastructure.Prompts;
+namespace ConstructAI.Infrastructure.BuildingPermit;
 
 /// <summary>
 /// Systemprompten för bygglovschatboten.

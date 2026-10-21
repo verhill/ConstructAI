@@ -1,8 +1,8 @@
-using ConstructAI.Application.Interfaces;
-using ConstructAI.Application.Models.House3D;
+using ConstructAI.Application.House3D.Interfaces;
+using ConstructAI.Application.House3D.Models;
 using Microsoft.Extensions.Logging;
 
-namespace ConstructAI.Infrastructure.Services;
+namespace ConstructAI.Infrastructure.House3D;
 
 public sealed class CloudinaryImageService : ICloudinaryImageService
 {

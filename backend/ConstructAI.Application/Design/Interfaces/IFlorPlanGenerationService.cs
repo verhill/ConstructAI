@@ -1,6 +1,6 @@
-using ConstructAI.Application.Models.FloorPlan;
+using ConstructAI.Application.Design.Models;
 
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.Design.Interfaces;
 
 public interface IFloorPlanGenerationService
 {

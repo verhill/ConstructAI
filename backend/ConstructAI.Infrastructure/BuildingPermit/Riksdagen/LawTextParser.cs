@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using ConstructAI.Application.Interfaces;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using HtmlAgilityPack;
 
-namespace ConstructAI.Infrastructure.Riksdagen;
+namespace ConstructAI.Infrastructure.BuildingPermit.Riksdagen;
 
 /// <summary>
 /// Parsar HTML-innehåll från riksdagens SFS-API till strukturerade paragrafer.

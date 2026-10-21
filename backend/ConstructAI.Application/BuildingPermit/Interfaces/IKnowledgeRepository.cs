@@ -1,6 +1,6 @@
 using ConstructAI.Domain.Entities;
 
-namespace ConstructAI.Application.Interfaces;
+namespace ConstructAI.Application.BuildingPermit.Interfaces;
 
 /// <summary>
 /// Repository för kunskapsbasen av KnowledgeChunks.

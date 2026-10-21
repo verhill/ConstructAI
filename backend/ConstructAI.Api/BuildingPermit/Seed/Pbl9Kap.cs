@@ -1,6 +1,6 @@
 using ConstructAI.Domain.Enums;
 
-namespace ConstructAI.Api.Seed.BuildingPermit;
+namespace ConstructAI.Api.BuildingPermit.Seed;
 
 /// <summary>
 /// Seed-data för Plan- och bygglagen (2010:900) 9 kapitel.

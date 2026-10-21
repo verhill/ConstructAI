@@ -1,6 +1,6 @@
-using ConstructAI.Application.Models.FloorPlan;
+using ConstructAI.Application.Design.Models;
 
-namespace ConstructAI.Api.Services;
+namespace ConstructAI.Api.Design;
 
 public static class FloorPlanTransformService
 {

@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using ConstructAI.Application.BuildingPermit.DTOs;
-using ConstructAI.Application.Interfaces;
 using ConstructAI.Domain.Entities;
 using ConstructAI.Domain.Enums;
+using ConstructAI.Application.BuildingPermit.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
