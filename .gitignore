@@ -47,3 +47,8 @@ secrets.json
 Thumbs.db
 .idea/
 *.swp
+
+# Lokala debug-artefakter
+docs/debug/
+*.err
+.playwright-mcp/
