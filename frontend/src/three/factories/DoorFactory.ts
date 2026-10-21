@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { MaterialLibrary } from "../MaterialLibrary";
 import { LSHAPE_INNER_X, LSHAPE_INNER_Y } from "./_roofGeometry";
-import type { HouseGeometry3D } from "../../domain/model3d/houseGeometry";
+import type { HouseGeometry3D } from "../../shared/contracts/houseGeometry";
 
 export interface DoorPlacementSpec {
   side: "front" | "back" | "left" | "right";

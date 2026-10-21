@@ -4,7 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import "./index.css";
 import * as THREE from "three";
-import { TextureLoader } from "./three/textures/TextureLoader";
+import { TextureLoader } from "../three/textures/TextureLoader";
 
 // ── PBR-texturer i public/textures/ ──────────────────────────────────────────
 // Sets måste matcha applyMaps baseUrls i MaterialLibrary.ts.

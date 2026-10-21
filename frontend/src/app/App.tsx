@@ -1,7 +1,7 @@
 ﻿import { BrowserRouter, Routes, Route } from "react-router-dom";
-import HomePage from "./pages/HomePage";
-import ConceptPage from "./pages/ConceptPage";
-import BuildingPermitChat from "./features/BuildingPermitChat/BuildingPermitChat";
+import HomePage from "../features/home/HomePage";
+import ConceptPage from "../features/design/ConceptPage";
+import BuildingPermitChat from "../features/building-permit-chat/BuildingPermitChat";
 
 export default function App() {
   return (

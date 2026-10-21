@@ -2,7 +2,7 @@ import { Suspense, lazy, useMemo } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, Sky } from "@react-three/drei";
 import * as THREE from "three";
-import type { HouseGeometry3D } from "../../domain/model3d/houseGeometry";
+import type { HouseGeometry3D } from "../../../shared/contracts/houseGeometry";
 
 // Lazy-load the SceneBuilder-based viewer to avoid blocking the bundle
 const House3DViewer = lazy(() => import("./House3DViewer"));

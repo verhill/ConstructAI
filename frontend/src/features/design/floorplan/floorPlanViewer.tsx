@@ -4,7 +4,7 @@ import type {
   FloorSvgLayoutMeta,
   FloorSvgLevel,
   FloorSvgRoomPanel,
-} from "../../domain/floorplan/floorPlanSvg";
+} from "./domain/floorPlanSvg";
 
 type SelectedRoom = {
   id: string;

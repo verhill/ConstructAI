@@ -10,7 +10,7 @@
 // roughness) från /textures/. Footprint-aware via buildFootprintShape.
 
 import * as THREE from "three";
-import type { HouseGeometry3D } from "../../domain/model3d/houseGeometry";
+import type { HouseGeometry3D } from "../../shared/contracts/houseGeometry";
 import { buildFootprintShape, decomposeToRectVolumes } from "./_roofGeometry";
 
 // ── Konstanter ──────────────────────────────────────────────────────────────

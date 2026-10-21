@@ -12,7 +12,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls, Sky, Environment } from "@react-three/drei";
 import * as THREE from "three";
 import { useReducedMotion } from "framer-motion";
-import type { HouseGeometry3D } from "../../domain/model3d/houseGeometry";
+import type { HouseGeometry3D } from "../../shared/contracts/houseGeometry";
 import { SceneBuilder } from "../../three/SceneBuilder";
 
 // ── Exempelhus: en lugn skandinavisk villa, 2 plan, sadeltak ───────────────

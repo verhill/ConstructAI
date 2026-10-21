@@ -14,7 +14,7 @@
 
 import * as THREE from "three";
 import { type WindowStyleKey } from "../MaterialLibrary";
-import type { HouseGeometry3D, Window3D } from "../../domain/model3d/houseGeometry";
+import type { HouseGeometry3D, Window3D } from "../../shared/contracts/houseGeometry";
 import { decomposeToRectVolumes } from "./_roofGeometry";
 
 type Side = "front" | "back" | "left" | "right";

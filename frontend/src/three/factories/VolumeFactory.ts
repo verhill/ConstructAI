@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { CSG } from "three-csg-ts";
 import { MaterialLibrary } from "../MaterialLibrary";
-import type { HouseGeometry3D, Roof3D } from "../../domain/model3d/houseGeometry";
+import type { HouseGeometry3D, Roof3D } from "../../shared/contracts/houseGeometry";
 import { resolveExteriorMaterial, resolveRoofMaterial } from "../SpecResolver";
 import {
   buildFootprintShape,

@@ -11,8 +11,8 @@ import { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls, Sky, Environment } from "@react-three/drei";
 import * as THREE from "three";
-import type { HouseGeometry3D } from "../../domain/model3d/houseGeometry";
-import { SceneBuilder } from "../../three/SceneBuilder";
+import type { HouseGeometry3D } from "../../../shared/contracts/houseGeometry";
+import { SceneBuilder } from "../../../three/SceneBuilder";
 
 interface HouseSceneRootProps {
   geometry: HouseGeometry3D;

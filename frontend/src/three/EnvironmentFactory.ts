@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { MaterialLibrary } from "./MaterialLibrary";
 import { VegetationFactory } from "./factories/VegetationFactory";
-import type { HouseGeometry3D } from "../domain/model3d/houseGeometry";
+import type { HouseGeometry3D } from "../shared/contracts/houseGeometry";
 
 const GROUND_RADIUS = 200;
 const GROUND_SEGMENTS = 96;

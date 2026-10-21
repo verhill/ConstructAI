@@ -9,7 +9,7 @@
 // härleds deterministiskt från spec → samma input ger pixel-identiskt output.
 
 import * as THREE from "three";
-import type { HouseGeometry3D } from "../domain/model3d/houseGeometry";
+import type { HouseGeometry3D } from "../shared/contracts/houseGeometry";
 import { LightingRig } from "./LightingRig";
 import { EnvironmentFactory } from "./EnvironmentFactory";
 import { VolumeFactory } from "./factories/VolumeFactory";

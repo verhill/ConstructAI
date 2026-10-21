@@ -3,13 +3,13 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 
-import type { FloorSvgLayoutMeta, FloorSvgLevel, FloorSvgRoomPanel } from "../domain/floorplan/floorPlanSvg";
-import FloorPlanPrompt from "../components/floorplan/floorPlanPrompt";
-import FloorPlanViewer from "../components/floorplan/floorPlanViewer";
-import type { HouseGeometry3D } from "../domain/model3d/houseGeometry";
+import type { FloorSvgLayoutMeta, FloorSvgLevel, FloorSvgRoomPanel } from "./floorplan/domain/floorPlanSvg";
+import FloorPlanPrompt from "./floorplan/floorPlanPrompt";
+import FloorPlanViewer from "./floorplan/floorPlanViewer";
+import type { HouseGeometry3D } from "../../shared/contracts/houseGeometry";
 
 // Lazy-load 3D viewer – Three.js is large and should not block initial page load
-const House3DViewer = lazy(() => import("../components/model3d/House3DViewer"));
+const House3DViewer = lazy(() => import("./model3d/House3DViewer"));
 
 // Simple error boundary for 3D viewer
 class Viewer3DErrorBoundary extends Component<

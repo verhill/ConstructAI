@@ -15,7 +15,7 @@ import type {
 import {
   EXTERIOR_MATERIALS, ACCENT_MATERIALS, ROOF_MATERIALS, WINDOW_STYLES,
 } from "./MaterialLibrary";
-import type { HouseGeometry3D } from "../domain/model3d/houseGeometry";
+import type { HouseGeometry3D } from "../shared/contracts/houseGeometry";
 import { resolveExteriorKey as mapExterior, resolveRoofKey as mapRoof } from "./MaterialMapper";
 
 function isOneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {

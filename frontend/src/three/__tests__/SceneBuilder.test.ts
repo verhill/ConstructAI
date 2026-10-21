@@ -13,7 +13,7 @@ import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { SceneBuilder } from "../SceneBuilder";
 import { MaterialLibrary, EXTERIOR_MATERIALS, ACCENT_MATERIALS, ROOF_MATERIALS } from "../MaterialLibrary";
-import type { HouseGeometry3D } from "../../domain/model3d/houseGeometry";
+import type { HouseGeometry3D } from "../../shared/contracts/houseGeometry";
 import {
   buildLShapeRoofGeometry,
   lshapeApex,

@@ -17,7 +17,7 @@ import {
    3D-modell renderad av projektets egen SceneBuilder.
    ──────────────────────────────────────────────────────────────────────── */
 
-const HeroHouse = lazy(() => import("../components/home/HeroHouse"));
+const HeroHouse = lazy(() => import("./HeroHouse"));
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
