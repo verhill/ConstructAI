@@ -85,9 +85,14 @@ export default function House3DViewer({ geometry, heightPx = 500 }: House3DViewe
 
   // Fotografisk arkitekturvinkel — låg kamera från hushornet
   const camDist = maxDim * 1.75 + 8;
-  const camX = -camDist * 0.6;   // från vänster-hörnet
+  // Vänster framhörn — samma komposition som Imagen-konceptbilderna
+  // (synlig sidovägg till vänster om fronten, L-formens steg läsbart).
+  // Bildens sidodata mappas till vänsterväggen vid parsegränsen i backend.
+  const camX = -camDist * 0.6;
   const camY = wallH * 0.5 + 3;  // lite över mitten
   const camZ = camDist * 0.9;    // från framsidan
+
+  console.log(`[pt6] camera x=${camX.toFixed(1)} y=${camY.toFixed(1)} z=${camZ.toFixed(1)} → standardvyn visar front(+Z) + ${camX < 0 ? "VÄNSTER(-X)" : "HÖGER(+X)"} vägg`);
 
   return (
     <div

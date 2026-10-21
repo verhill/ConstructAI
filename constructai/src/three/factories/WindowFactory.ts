@@ -72,6 +72,7 @@ function supplementFacades(
           });
         }
       }
+      console.log(`[pt4] supplement injected side=${side} floor=${floor} count=${windows.length} xRels=${windows.map(w => w.xRel.toFixed(2)).join(',')}`);
       result[side] = [...existing, ...windows];
     }
   }
@@ -106,6 +107,7 @@ function supplementFacadesForVolume(
           heightRel: 0.45,
         });
       }
+      console.log(`[pt4] volume-supplement injected side=${side} floor=${floor} count=${count} xRels=defaults(1/${count + 1}..)`);
     }
   }
   return result;
@@ -372,6 +374,81 @@ function buildDoorAwareStepFrontFacades(
   return { front, back: [], left: [], right: [] };
 }
 
+// ── splitLShapeFacades ────────────────────────────────────────────────────────
+// Fördelar spec.facades (extraherade ur konceptbilden över HELA husets
+// bredd/djup) på L-formens delvolymer med omskalad xRel/widthRel:
+//  - front: världs-x avgör wing-front vs step_front
+//  - right: världs-z avgör wing-right vs mainBar-right (ingen duplicering)
+// widthRel skalas om så fysisk fönsterbredd bevaras när fasaden byter spann.
+function splitLShapeFacades(
+  spec: HouseGeometry3D,
+  mainBar: { cx: number; cz: number; width: number; depth: number },
+  wing:    { cx: number; cz: number; width: number; depth: number },
+): {
+  mainFacades: Record<string, Window3D[]>;
+  wingFacades: Record<string, Window3D[]>;
+  stepFront: Window3D[];
+} {
+  const W = spec.building.widthM;
+  const D = spec.building.depthM;
+  const innerXWorld = wing.cx - wing.width / 2;
+  const expWidth    = W / 2 + innerXWorld;
+  const junctionZ   = mainBar.cz + mainBar.depth / 2;
+  const clampX      = (x: number) => Math.min(0.95, Math.max(0.05, x));
+
+  const wingFront: Window3D[] = [];
+  const stepFront: Window3D[] = [];
+  for (const w of spec.facades.front ?? []) {
+    const worldX = (w.xRel - 0.5) * W;
+    if (worldX >= innerXWorld) {
+      wingFront.push({ ...w, xRel: clampX((worldX - innerXWorld) / wing.width), widthRel: Math.min(0.4, w.widthRel * W / wing.width) });
+    } else if (expWidth >= 1.5) {
+      stepFront.push({ ...w, xRel: clampX((worldX + W / 2) / expWidth), widthRel: Math.min(0.4, w.widthRel * W / expWidth) });
+    }
+  }
+
+  const mainRight: Window3D[] = [];
+  const wingRight: Window3D[] = [];
+  for (const w of spec.facades.right ?? []) {
+    const worldZ = (0.5 - w.xRel) * D;
+    if (worldZ >= junctionZ) {
+      wingRight.push({ ...w, xRel: clampX(0.5 - (worldZ - wing.cz) / wing.depth), widthRel: Math.min(0.4, w.widthRel * D / wing.depth) });
+    } else {
+      mainRight.push({ ...w, xRel: clampX(0.5 - (worldZ - mainBar.cz) / mainBar.depth), widthRel: Math.min(0.4, w.widthRel * D / mainBar.depth) });
+    }
+  }
+
+  console.log(`[pt8] splitLShapeFacades: front ${spec.facades.front?.length ?? 0} → wing=${wingFront.length} step=${stepFront.length}; right ${spec.facades.right?.length ?? 0} → main=${mainRight.length} wing=${wingRight.length}`);
+  return {
+    mainFacades: { ...spec.facades, front: [], right: mainRight },
+    wingFacades: { ...spec.facades, front: wingFront, right: wingRight, left: [] },
+    stepFront,
+  };
+}
+
+// Sidor som ska få default-fönster: hoppa över sidor där Claude gav data —
+// där ska bildens fönster styra, inte generiska utfyllnader.
+function lshapeSupplementSides(
+  spec: HouseGeometry3D,
+  volume: "main" | "wing",
+): Side[] {
+  const hasFront = (spec.facades.front?.length ?? 0) > 0;
+  const hasLeft  = (spec.facades.left?.length  ?? 0) > 0;
+  const hasRight = (spec.facades.right?.length ?? 0) > 0;
+  if (volume === "main") {
+    const sides: Side[] = ["back"];
+    if (!hasLeft)  sides.push("left");
+    if (!hasRight) sides.push("right");
+    return sides;
+  }
+  // Wing-left är den inre stegväggen (wing_left) — Claude har aldrig data för
+  // den, så den supplementeras alltid.
+  const sides: Side[] = ["left"];
+  if (!hasFront) sides.push("front");
+  if (!hasRight) sides.push("right");
+  return sides;
+}
+
 // ── WindowFactory (public API) ────────────────────────────────────────────────
 export class WindowFactory {
 
@@ -453,12 +530,13 @@ export class WindowFactory {
                   'facades.right:', spec.facades.right?.length,
                   'facades.front:', spec.facades.front?.length,
                   'facades.back:', spec.facades.back?.length);
+      const split = splitLShapeFacades(spec, mainBar, wing);
       addVolumeCutters(
-        supplementFacadesForVolume(mainSides, spec.facades, spec.building.floors),
+        supplementFacadesForVolume(lshapeSupplementSides(spec, "main"), split.mainFacades, spec.building.floors),
         mainSides, mainBar,
       );
       addVolumeCutters(
-        supplementFacadesForVolume(wingSides, { ...spec.facades, front: [], left: [] }, spec.building.floors),
+        supplementFacadesForVolume(lshapeSupplementSides(spec, "wing"), split.wingFacades, spec.building.floors),
         wingSides, wing,
         { left: "wing_left" },
       );
@@ -469,8 +547,11 @@ export class WindowFactory {
       if (expWidth >= 1.5) {
         const expCX    = (innerXWorld - W / 2) / 2;
         const expFront = { cx: expCX, cz: mainBar.cz, width: expWidth, depth: mainBar.depth };
+        const stepFacades = split.stepFront.length > 0
+          ? { front: split.stepFront, back: [], left: [], right: [] }
+          : buildDoorAwareStepFrontFacades(expWidth, spec, spec.building.floors);
         addVolumeCutters(
-          buildDoorAwareStepFrontFacades(expWidth, spec, spec.building.floors),
+          stepFacades,
           ["front"], expFront,
           { front: "step_front" },
         );
@@ -545,6 +626,14 @@ export class WindowFactory {
     const fH = spec.building.floorHeightM;
     const fp = spec.building.footprint.toLowerCase();
 
+    console.log('[pt0] spec.building:', JSON.stringify({ footprint: fp, W, D, fH, floors: spec.building.floors }));
+    console.log('[pt0] spec.facades:', JSON.stringify(spec.facades));
+    for (const [fSide, fWins] of Object.entries(spec.facades)) {
+      const dropped = fWins.filter(w => w.yFloor >= spec.building.floors).length;
+      const ys = fWins.map(w => w.yFloor);
+      console.log(`[pt3] facade=${fSide} count=${fWins.length} yFloorMin=${ys.length ? Math.min(...ys) : '-'} yFloorMax=${ys.length ? Math.max(...ys) : '-'} droppedByFloorFilter=${dropped}`);
+    }
+
     const useSubVols = fp === "lshape" && rectVolumes && rectVolumes.length === 2;
 
     const placeAndAdd = (
@@ -572,8 +661,9 @@ export class WindowFactory {
       const [mainBar, wing] = rectVolumes!;
       const mainSides = ["back", "left", "right"] as const;
       const wingSides = ["front", "right", "left"] as const;
-      const mainFacades = supplementFacadesForVolume(mainSides, spec.facades, spec.building.floors);
-      const wingFacades = supplementFacadesForVolume(wingSides, { ...spec.facades, front: [], left: [] }, spec.building.floors);
+      const split = splitLShapeFacades(spec, mainBar, wing);
+      const mainFacades = supplementFacadesForVolume(lshapeSupplementSides(spec, "main"), split.mainFacades, spec.building.floors);
+      const wingFacades = supplementFacadesForVolume(lshapeSupplementSides(spec, "wing"), split.wingFacades, spec.building.floors);
       console.log('[pt2] useSubVols=true',
                   'mainFacades.left:', mainFacades.left?.length,
                   'mainFacades.right:', mainFacades.right?.length,
@@ -583,7 +673,7 @@ export class WindowFactory {
         for (const w of mainFacades[side] ?? []) {
           if (w.yFloor < spec.building.floors) {
             const p = placeWindow(side, w, mainBar.width, mainBar.depth, fH, mainBar.cx, mainBar.cz, 0);
-            console.log(`[pt5] window side=${side} volume=mainBar local pos: x=${p.px.toFixed(2)} y=${p.py.toFixed(2)} z=${p.pz.toFixed(2)} rotY=${(p.rotY * 180 / Math.PI).toFixed(1)}°`);
+            console.log(`[pt5] window side=${side} volume=mainBar yFloor=${w.yFloor} xRel=${w.xRel.toFixed(2)} pos: x=${p.px.toFixed(2)} y=${p.py.toFixed(2)} z=${p.pz.toFixed(2)} rotY=${(p.rotY * 180 / Math.PI).toFixed(1)}°`);
           }
           placeAndAdd(side, w, mainBar.width, mainBar.depth, mainBar.cx, mainBar.cz);
         }
@@ -592,7 +682,7 @@ export class WindowFactory {
         for (const w of wingFacades[side] ?? []) {
           if (w.yFloor < spec.building.floors) {
             const p = placeWindow(side, w, wing.width, wing.depth, fH, wing.cx, wing.cz, 0);
-            console.log(`[pt5] window side=${side} volume=wing local pos: x=${p.px.toFixed(2)} y=${p.py.toFixed(2)} z=${p.pz.toFixed(2)} rotY=${(p.rotY * 180 / Math.PI).toFixed(1)}°`);
+            console.log(`[pt5] window side=${side} volume=wing yFloor=${w.yFloor} xRel=${w.xRel.toFixed(2)} pos: x=${p.px.toFixed(2)} y=${p.py.toFixed(2)} z=${p.pz.toFixed(2)} rotY=${(p.rotY * 180 / Math.PI).toFixed(1)}°`);
           }
           placeAndAdd(side, w, wing.width, wing.depth, wing.cx, wing.cz);
         }
@@ -602,12 +692,14 @@ export class WindowFactory {
       const expWidth  = W / 2 + expInnerX;
       if (expWidth >= 1.5) {
         const expCX           = (expInnerX - W / 2) / 2;
-        const expFrontFacades = buildDoorAwareStepFrontFacades(expWidth, spec, spec.building.floors);
+        const expFrontFacades = split.stepFront.length > 0
+          ? { front: split.stepFront, back: [], left: [], right: [] }
+          : buildDoorAwareStepFrontFacades(expWidth, spec, spec.building.floors);
         for (const w of expFrontFacades.front ?? []) {
           if (w.yFloor < spec.building.floors) {
             const p   = placeWindow("front", w, expWidth, mainBar.depth, fH, expCX, mainBar.cz, 0);
             const adj = styleAdjustments(style, p.spanW, p.winH);
-            console.log(`[pt5] window side=front volume=mainBar_exposed local pos: x=${p.px.toFixed(2)} y=${p.py.toFixed(2)} z=${p.pz.toFixed(2)} rotY=${(p.rotY * 180 / Math.PI).toFixed(1)}°`);
+            console.log(`[pt5] window side=front volume=mainBar_exposed yFloor=${w.yFloor} xRel=${w.xRel.toFixed(2)} pos: x=${p.px.toFixed(2)} y=${p.py.toFixed(2)} z=${p.pz.toFixed(2)} rotY=${(p.rotY * 180 / Math.PI).toFixed(1)}°`);
             console.log('[door2] step_front window', JSON.stringify({ windowX: +p.px.toFixed(2), windowY: +p.py.toFixed(2), windowWidthM: +adj.span.toFixed(2), windowHeightM: +p.winH.toFixed(2) }));
           }
           placeAndAdd("front", w, expWidth, mainBar.depth, expCX, mainBar.cz);

@@ -157,16 +157,24 @@ public sealed class Claude3DGenerationService : IClaude3DGenerationService
 
     private object BuildPayload(List<object> contentParts, int seed)
     {
-        return new
+        var payload = new Dictionary<string, object>
         {
-            model       = _model,
-            max_tokens  = 8192,
-            temperature = 0,
-            top_p       = 1,
-            top_k       = 1,
-            system      = SystemPrompt,
-            messages    = new[] { new { role = "user", content = contentParts } }
+            ["model"]      = _model,
+            ["max_tokens"] = 8192,
+            ["system"]     = SystemPrompt,
+            ["messages"]   = new[] { new { role = "user", content = contentParts } }
         };
+
+        // Determinism via sampling stöds bara på äldre modeller — fr.o.m. opus-4-7
+        // är temperature/top_p/top_k borttagna och ger 400. top_p utelämnas alltid:
+        // temperature + top_p ihop avvisas redan av claude-sonnet-4-6.
+        if (AnthropicSamplingSupport.SupportsSamplingParams(_model))
+        {
+            payload["temperature"] = 0;
+            payload["top_k"]       = 1;
+        }
+
+        return payload;
     }
 
     private async Task<string> PostToAnthropicAsync(object payload, CancellationToken ct)

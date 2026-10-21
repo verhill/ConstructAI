@@ -72,6 +72,44 @@ public sealed class Claude3DModelService : I3DModelGenerationService
 
     // ─── Steg 1: Arkitektonisk analys ──────────────────────────────────────────
 
+    /// <summary>
+    /// Bygger en Cloudinary-transformerad URL som beskär bildens vänstra halva
+    /// (där den synliga sidofasaden/gaveln alltid ligger) och skalar upp den.
+    /// Returnerar null om bilden inte ligger på Cloudinary.
+    /// </summary>
+    private static string? TryBuildGableCropUrl(string conceptImageUrl)
+    {
+        const string marker = "/image/upload/";
+        var idx = conceptImageUrl.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null;
+        var insertAt = idx + marker.Length;
+        // c_crop med decimaler = relativ andel av originalet; g_west = vänster, vertikalt centrerad.
+        // w_2400: opus-4-8 hanterar upp till 2576 px långsida — maximera pixlarna för fönsterräkning.
+        return conceptImageUrl[..insertAt]
+             + "c_crop,g_west,w_0.5,h_0.7/c_scale,w_2400/"
+             + conceptImageUrl[insertAt..];
+    }
+
+    /// <summary>
+    /// Bygger en Cloudinary-transformerad URL som beskär bildens högra/centrala del
+    /// (framsidans mitt och högra kant) och skalar upp den. Används för att verifiera
+    /// fönsterpositioner och glaspartiers exakta kantläge på framsidan — modellen
+    /// tenderar annars att "visuellt centrera" hörnförankrade glaspartier.
+    /// Returnerar null om bilden inte ligger på Cloudinary.
+    /// </summary>
+    private static string? TryBuildFrontRightCropUrl(string conceptImageUrl)
+    {
+        const string marker = "/image/upload/";
+        var idx = conceptImageUrl.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null;
+        var insertAt = idx + marker.Length;
+        // c_crop med decimaler = relativ andel av originalet; g_east = höger, vertikalt centrerad.
+        // w_2400: opus-4-8 hanterar upp till 2576 px långsida — maximera pixlarna för kantläge.
+        return conceptImageUrl[..insertAt]
+             + "c_crop,g_east,w_0.6,h_0.7/c_scale,w_2400/"
+             + conceptImageUrl[insertAt..];
+    }
+
     private async Task<string> GenerateArchitectureDescriptionAsync(
         string conceptImageUrl,
         string? shapeImageUrl,
@@ -84,6 +122,26 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         contentParts.Add(new { type = "text", text = "Konceptbild (exteriör) – husets utseende utifrån:" });
         contentParts.Add(new { type = "image", source = new { type = "url", url = conceptImageUrl } });
 
+        // Gaveln/sidofasaden ligger alltid i bildens vänstra del (Imagen-kompositionen
+        // är låst till vänster framhörn) men är liten i helbilden — modellen slår ihop
+        // fönsterpar och missar dörrar. En uppskalad Cloudinary-beskärning av vänstra
+        // halvan ger tillräckligt med pixlar för exakt räkning.
+        var gableCropUrl = TryBuildGableCropUrl(conceptImageUrl);
+        if (gableCropUrl is not null)
+        {
+            contentParts.Add(new { type = "text", text = "Uppskalad beskärning (2400 px bred) av konceptbildens VÄNSTRA del (sidofasaden/gaveln + framsidans vänstra kant) – använd den FULLA upplösningen för att räkna sidofasadens fönster EXAKT (antal per våning, par, dörrar):" });
+            contentParts.Add(new { type = "image", source = new { type = "url", url = gableCropUrl } });
+        }
+
+        // Hörnförankrade glaspartier på framsidan centreras annars "visuellt" av modellen.
+        // En uppskalad beskärning av höger/central del ger pixlar nog för exakt kantläge.
+        var frontRightCropUrl = TryBuildFrontRightCropUrl(conceptImageUrl);
+        if (frontRightCropUrl is not null)
+        {
+            contentParts.Add(new { type = "text", text = "Uppskalad beskärning (2400 px bred) av konceptbildens HÖGRA och CENTRALA del (framsidans mitt och höger) — använd den FULLA upplösningen för att verifiera fönsterpositioner, fönsterproportioner och glaspartiers exakta kantläge på framsidan. Fönster i bildens högra del ska också räknas:" });
+            contentParts.Add(new { type = "image", source = new { type = "url", url = frontRightCropUrl } });
+        }
+
         if (!string.IsNullOrWhiteSpace(shapeImageUrl))
         {
             contentParts.Add(new { type = "text", text = "Husplatta/fotavtryck – referensbild för husformens grundplan:" });
@@ -94,7 +152,7 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         {
             type = "text",
             text = $"""
-            Analysera båda bilderna ovan och beskriv husets arkitektur i detalj.
+            Analysera bilderna ovan och beskriv husets arkitektur i detalj.
             Husform (footprint): {shapeKey}, antal våningar: {floors}.
 
             Beskriv specifikt:
@@ -105,18 +163,60 @@ public sealed class Claude3DModelService : I3DModelGenerationService
             3. Fasadfärger (dominanta hex-värden): fasad, tak, fönster, trim, sockel
 
             4. FÖNSTERANALYS – viktigast:
-               Konceptbilden visar husets FRAMSIDA (front) + delvis höger sida (right).
+               Konceptbilden visar husets FRAMSIDA (front) + en delvis synlig SIDOFASAD/gavel
+               till VÄNSTER i bilden (nyckel: left).
                För varje fönster på FRAMSIDAN, ange:
-                 - xRel: horisontell mittposition som bråkdel av fasadbredden (0=vänster, 1=höger)
-                   Exempel: fasad 12 m bred, fönster 2 m från vänster → xRel ≈ 0.17
+                 - xRel: horisontell mittposition som bråkdel av HELA fasadbredden (0=vänster, 1=höger)
+                   Exempel: fasad 12 m bred, fönster 2 m från vänster → xRel ≈ 0.17.
+                   Räkna fönstren VÅNING FÖR VÅNING, från vänster till höger, och ange xRel i samma ordning.
+                   HELA BREDDEN: räkna ända till fasadens HÖGRA kant — fönster till höger om
+                   entrén eller i en framskjuten vinge hör också till framsidan och ska listas
+                   med sina verkliga xRel (det högraste fönstret har ofta xRel 0.80–0.95).
+                   Komprimera ALDRIG positionerna mot vänster/mitten.
+                   KANTKONTROLL för stora partier: ett parti som BÖRJAR vid fasadens vänstra kant
+                   har xRel ≈ widthRel/2 (inte 0.4–0.5). Centrera ALDRIG ett parti som i bilden
+                   sitter förskjutet mot ena kanten/hörnet.
                  - yFloor: vilken våning (1=bottenvåning, 2=övervåning)
                  - Storlek: ungefärlig bredd och höjd som andel av fasad
+                 - PROPORTIONSKLASS (avgör heightRel): heightRel är fönstrets höjd som andel av
+                   EN VÅNINGS höjd (≈2.8 m) — ALDRIG som andel av hela fasadens höjd.
+                   Klassa varje fönster efter formen du SER i bilden:
+                     * Högt smalt fönster (tydligt högre än brett): heightRel = 0.55–0.70
+                     * Normalt fönster: heightRel = 0.38–0.45
+                     * Brett liggande fönster (tydligt bredare än högt): heightRel = 0.25–0.35
+                     * Golv-till-tak-parti: heightRel = 0.85–0.95
+                   Ett normalt fönster är ALDRIG under 0.25 — värden som 0.10–0.22 betyder att du
+                   delat med hela fasadhöjden i stället för våningshöjden. Defaulta INTE alla
+                   fönster till ≈0.40: proportionerna ska matcha bilden per fönster.
                Lista ALLA synliga fönster på framsidan med dessa värden.
+               SIDOLJUS-REGEL: Fönster som sitter intill en dörr på sidorna (flankerande
+               fönster, "sidoljus") är RIKTIGA fönster och ska inkluderas som separata
+               fönsterposter. Räkna dem som vanliga fönster med sin xRel-position.
+               Utelämna ALDRIG fönster bara för att de sitter nära en dörr.
                Notera om dörren är synlig — ange dess xRel-position.
-               För höger sida (right): lista fönster med xRel längs sidans djup.
+               För den synliga SIDOFASADEN (left): använd den UPPSKALADE BESKÄRNINGEN ovan och
+               räkna fönstren per våning EXAKT som de syns där.
+                 - Skriv FÖRST en uppräkning i text: "Sidofasad våning 2: N fönster (beskriv vart och ett),
+                   våning 1: M fönster (beskriv vart och ett), dörr: ja/nej".
+                 - VIKTIGT: gavelfönster sitter ofta i PAR tätt intill varandra — titta noga och
+                   kontrollera om det som ser ut som ETT brett parti i själva verket är TVÅ separata
+                   fönster med en post vardera. Ett enskilt gavelfönster är sällan bredare än ~1,2 m;
+                   är partiet bredare är det nästan alltid TVÅ fönster → två poster.
+                 - En SIDODÖRR är INTE ett fönster — registrera aldrig en dörr som fönsterpost.
+                 - Ange ENDAST fönster du faktiskt ser — hitta ALDRIG på fönster för symmetri.
+                 - Om en våning på sidofasaden saknar fönster: lista inga fönster för den våningen.
+                 - Sätt rätt yFloor: fönster i gavelns övre del = våning 2, nedre del = våning 1.
+                 - xRel längs sidans djup (0 = bortre/bakre hörnet, 1 = främre hörnet mot framsidan).
                Baksida (back): ej synlig — lämna tom.
 
-            5. Sekundära volymer: finns det lägre tillbyggda delar, vingar eller entrépartier? Beskriv deras position relativt primärvolymen.
+            5. GOLV-TILL-TAK-GLASPARTIER: Om konceptbilden visar ett glasparti som täcker mer än 70% av en
+               våningshöjd, sätt heightRel ≥ 0.80. Om partiet börjar vid fasadens VÄNSTER KANT, sätt
+               xRel = widthRel/2 (dvs mitt av partiet = halva bredden från kanten). Centrera ALDRIG ett
+               parti som i bilden sitter mot ena kanten.
+               För golv-till-tak-fönster: heightRel = 0.85–0.95. För normala fönster som täcker ca 40%
+               av våningshöjden: heightRel = 0.38–0.45.
+
+            6. Sekundära volymer: finns det lägre tillbyggda delar, vingar eller entrépartier? Beskriv deras position relativt primärvolymen.
 
             Ge en konkret, teknisk beskrivning med exakta xRel-värden för varje fönster. Dessa används direkt för att bygga korrekt 3D-modell.
             """
@@ -129,13 +229,18 @@ public sealed class Claude3DModelService : I3DModelGenerationService
             enbart konkreta observationer från bilderna.
             """;
 
-        var payload = new
+        // Deterministisk extraktion — samma bild ska ge samma fönsterdata.
+        var payload = new Dictionary<string, object>
         {
-            model = _model,
-            max_tokens = 2048,
-            system = systemMsg,
-            messages = new[] { new { role = "user", content = contentParts } }
+            ["model"] = _model,
+            ["max_tokens"] = 2048,
+            ["system"] = systemMsg,
+            ["messages"] = new[] { new { role = "user", content = contentParts } }
         };
+        // OBS: temperature är borttagen fr.o.m. opus-4-7 (ger 400) och får
+        // aldrig skickas ihop med top_p på claude-sonnet-4-6.
+        if (AnthropicSamplingSupport.SupportsSamplingParams(_model))
+            payload["temperature"] = 0;
 
         return await PostToAnthropicAsync(payload, ct);
     }
@@ -151,13 +256,16 @@ public sealed class Claude3DModelService : I3DModelGenerationService
     {
         var contentParts = BuildImageContentParts(conceptImageUrl, shapeImageUrl, userText);
 
-        var payload = new
+        // Deterministisk geometri — samma indata ska ge samma JSON.
+        var payload = new Dictionary<string, object>
         {
-            model = _model,
-            max_tokens = 4096,
-            system = systemPrompt,
-            messages = new[] { new { role = "user", content = contentParts } }
+            ["model"] = _model,
+            ["max_tokens"] = 4096,
+            ["system"] = systemPrompt,
+            ["messages"] = new[] { new { role = "user", content = contentParts } }
         };
+        if (AnthropicSamplingSupport.SupportsSamplingParams(_model))
+            payload["temperature"] = 0;
 
         return await PostToAnthropicAsync(payload, ct);
     }
@@ -173,12 +281,12 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         var originalContent = BuildImageContentParts(conceptImageUrl, shapeImageUrl, userText);
         var truncated = failedOutput.Length > 2000 ? failedOutput[..2000] : failedOutput;
 
-        var payload = new
+        var payload = new Dictionary<string, object>
         {
-            model = _model,
-            max_tokens = 4096,
-            system = systemPrompt,
-            messages = new object[]
+            ["model"] = _model,
+            ["max_tokens"] = 4096,
+            ["system"] = systemPrompt,
+            ["messages"] = new object[]
             {
                 new { role = "user", content = originalContent },
                 new { role = "assistant", content = truncated },
@@ -192,6 +300,8 @@ public sealed class Claude3DModelService : I3DModelGenerationService
                 }
             }
         };
+        if (AnthropicSamplingSupport.SupportsSamplingParams(_model))
+            payload["temperature"] = 0;
 
         return await PostToAnthropicAsync(payload, ct);
     }
@@ -402,16 +512,34 @@ public sealed class Claude3DModelService : I3DModelGenerationService
 
     private static List<Window3D> ParseWindowArray(JsonElement arr)
     {
+        // Pass 1: extrahera alla råa yFloor-värden för att auto-detektera basen.
+        // Prompten ber om 1-baserat (1=bottenvåning), men Claude svarar ibland
+        // 0-baserat (iter10). Om minsta värdet är 0 är arrayen 0-baserad och
+        // värdena används direkt; annars antas 1-baserat och vi subtraherar 1.
+        var rawYFloors = new List<int>();
+        foreach (var w in arr.EnumerateArray())
+            rawYFloors.Add(GetInt(w, "yFloor", 1));
+
+        if (rawYFloors.Count == 0)
+            return new List<Window3D>();
+
+        var offset = rawYFloors.Min() == 0 ? 0 : 1;
+
+        // Pass 2: bygg fönsterlistan med detekterad bas.
         var list = new List<Window3D>();
+        var i = 0;
         foreach (var w in arr.EnumerateArray())
         {
             list.Add(new Window3D
             {
                 XRel      = Math.Clamp(GetDouble(w, "xRel", 0.5),      0.05, 0.95),
-                YFloor    = Math.Max(1, GetInt(w, "yFloor", 1)),
+                // Renderaren är 0-baserad. Math.Max som safety net mot negativa värden.
+                YFloor    = Math.Max(0, rawYFloors[i] - offset),
                 WidthRel  = Math.Clamp(GetDouble(w, "widthRel", 0.12),  0.04, 0.4),
-                HeightRel = Math.Clamp(GetDouble(w, "heightRel", 0.4),  0.1,  0.8)
+                // 0.95 (inte 0.8) — golv-till-tak-glaspartier ska kunna nå heightRel 0.85–0.95.
+                HeightRel = Math.Clamp(GetDouble(w, "heightRel", 0.4),  0.1,  0.95)
             });
+            i++;
         }
         return list;
     }
@@ -443,6 +571,18 @@ public sealed class Claude3DModelService : I3DModelGenerationService
 
             if (windows.Count > 0)
                 map[fp.Name] = windows;
+        }
+
+        // Imagen-konceptbilderna komponeras från vänster framhörn: den synliga
+        // sidoväggen är husets VÄNSTRA vägg och prompten ber Claude lägga den
+        // under "left". Normalisering: om Claude ändå använde gamla konventionen
+        // (synlig sida under "right", left tom) flyttas datan till "left" så att
+        // bildens sidofönster alltid hamnar på väggen som syns i 3D-standardvyn.
+        if (!map.ContainsKey("left")
+            && map.TryGetValue("right", out var rightWins))
+        {
+            map["left"] = rightWins;
+            map.Remove("right");
         }
 
         return map;
@@ -623,7 +763,10 @@ public sealed class Claude3DModelService : I3DModelGenerationService
               { "xRel": 0.65, "yFloor": 2, "widthRel": 0.14, "heightRel": 0.40 }
             ],
             "back": [],
-            "left": [],
+            "left": [
+              { "xRel": 0.45, "yFloor": 2, "widthRel": 0.12, "heightRel": 0.40 },
+              { "xRel": 0.58, "yFloor": 2, "widthRel": 0.12, "heightRel": 0.40 }
+            ],
             "right": []
           },
           "volumes": [],
@@ -672,18 +815,26 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         ╔══════════════════════════════════════════════════════════════════════════╗
         ║  FASADDEFINITIONER – KRITISK REGEL                                     ║
         ║                                                                        ║
-        ║  Konceptbilden visar huset framifrån+snett. Mappa så här:             ║
+        ║  Konceptbilden visar huset snett framifrån, från vänster framhörn.    ║
+        ║  Mappa så här:                                                         ║
         ║  "front"  = den mest synliga/exponerade fasaden i konceptbilden        ║
-        ║  "right"  = höger sida av huset (delvis synlig i bilden)               ║
-        ║  "left"   = vänster sida (sällan synlig)                               ║
-        ║  "back"   = baksidan (EJ synlig i bilden)                              ║
+        ║  "left"   = den synliga SIDOFASADEN/gaveln (till VÄNSTER i bilden)     ║
+        ║  "right"  = motsatt sida (EJ synlig — lämna tom)                       ║
+        ║  "back"   = baksidan (EJ synlig — lämna tom)                           ║
         ╚══════════════════════════════════════════════════════════════════════════╝
 
         - facades: PLATTA arrayer av fönsterobjekt per fasad (front/back/left/right)
         - window.xRel: horisontell center 0..1 (0=vänster kant, 1=höger kant av DENNA fasad)
         - window.yFloor: våning (1=bottenvåning, 2=övervåning)
         - window.widthRel: fönsterbredd som andel av fasadbredden (0.04..0.4)
-        - window.heightRel: fönsterhöjd som andel av våningshöjden (0.1..0.8)
+        - window.heightRel: fönsterhöjd som andel av EN VÅNINGS höjd (0.1..0.95) —
+          ALDRIG som andel av hela fasadens höjd. Proportionsklasser efter fönstrets
+          form i bilden (defaulta INTE alla till ≈0.40):
+            * Högt smalt fönster: heightRel = 0.55–0.70
+            * Normalt fönster: heightRel = 0.38–0.45
+            * Brett liggande fönster: heightRel = 0.25–0.35
+            * Golv-till-tak-parti: heightRel = 0.85–0.95
+          Ett normalt fönster är ALDRIG under 0.25.
 
         FÖNSTERPLACERING – exakt läsning av konceptbilden:
         STEG 1 – Räkna fönster på framsidan (front):
@@ -693,9 +844,20 @@ public sealed class Claude3DModelService : I3DModelGenerationService
             Centrerat fönster → xRel = 0.50, längst höger → xRel ≈ 0.85
           - Dörrens utrymme: om dörr är till vänster (xRel≈0.35), placera inte ett fönster
             på samma position. Flankerande fönster har xRel ≈ 0.15 och 0.75.
-        STEG 2 – Sida (right/left):
-          Synliga fönster på höger/vänster sida → ange xRel längs SIDANS djup.
-          Om sidan inte syns tydligt: 2 jämnt fördelade fönster per våning (xRel 0.33 och 0.67).
+          - OBS om entréfönster: Fönster som sitter direkt bredvid ytterdörren ("flankerande
+            fönster" / "sidoljus") är RIKTIGA fönster och ska alltid räknas med.
+            Exempel: dörr xRel=0.50, fönster till vänster xRel≈0.36, fönster till höger
+            xRel≈0.64 — BÅDA ska finnas med i front-arrayen.
+        STEG 2 – Synlig sidofasad/gavel ("left"):
+          Räkna sidofasadens fönster per våning EXAKT som i bilden — rätt antal per våning
+          är viktigare än perfekt position. Om analysbeskrivningen anger N fönster på en
+          våning ska JSON innehålla EXAKT N poster för den våningen.
+          Gavelfönster sitter ofta i PAR — två tätt placerade fönster är TVÅ poster, inte en.
+          Ange xRel längs SIDANS djup (0 = bakre hörnet, 1 = främre hörnet mot framsidan).
+          Hitta ALDRIG på fönster som inte syns. Våning utan fönster → inga poster.
+          Har sidofasaden en dörr i stället för fönster på bottenvåningen → lämna
+          bottenvåningen tom. Endast om sidan är HELT skymd: 2 fönster per våning
+          (xRel 0.33 och 0.67). Ej synlig motsatt sida (right): lämna tom.
         STEG 3 – Baksidan (back):
           Baksidan syns INTE i konceptbilden. Lämna "back": [] — renderaren speglar
           framsidans fönster automatiskt.
@@ -703,8 +865,12 @@ public sealed class Claude3DModelService : I3DModelGenerationService
         Fönsterstorlekar:
         - Smalt fönster: widthRel≈0.08, heightRel≈0.40
         - Normalt fönster: widthRel≈0.14, heightRel≈0.42
+        - Högt smalt fönster: widthRel≈0.08, heightRel≈0.55–0.70
+        - Brett liggande fönster: widthRel≈0.18–0.28, heightRel≈0.25–0.35
         - Brett/panorama: widthRel≈0.22–0.32, heightRel≈0.45
         - Franska dörr/högt: widthRel≈0.10, heightRel≈0.65
+        - Golv-till-tak-parti vänster kant: widthRel≈0.35, heightRel≈0.88, xRel=widthRel/2≈0.175
+        - Golv-till-tak-parti höger kant: widthRel≈0.30, heightRel≈0.88, xRel=1-widthRel/2≈0.85
 
         - door: OBLIGATORISKT – placera ytterdörren exakt där den syns i bilden.
           wall: "front" (normalt), xRel: horisontell center 0..1.
