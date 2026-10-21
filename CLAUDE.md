@@ -22,7 +22,7 @@ Använd alltid constructai-orchestrator för alla uppgifter i detta projekt.
     Cloudinary, OpenAI, Riksdagen, EF Core/PostgreSQL persistence + migrations
   - `ConstructAI.Api` — ASP.NET Core controllers, DI wiring (`Program.cs`), JSON schemas, seed data
   - `ConstructAI.Tests` — xUnit
-- `constructai/` — React 19 + TypeScript + Vite frontend (Tailwind, React Three Fiber)
+- `frontend/` — React 19 + TypeScript + Vite frontend (Tailwind, React Three Fiber)
 
 ## Commands
 
@@ -36,7 +36,7 @@ dotnet ef migrations add <Name> --project ConstructAI.Infrastructure --startup-p
 dotnet ef database update --project ConstructAI.Infrastructure --startup-project ConstructAI.Api
 ```
 
-Frontend (run from `constructai/`):
+Frontend (run from `frontend/`):
 ```powershell
 npm run dev      # Vite dev server on http://localhost:5173
 npm run build    # tsc -b && vite build
@@ -67,7 +67,7 @@ but is not the wired `IImageGenerationService`.
 
 ### 1. House-design pipeline (`/api/design`, `DesignController`)
 
-Single-page flow on `constructai/src/pages/ConceptPage.tsx` (after `HomePage`). Each step
+Single-page flow on `frontend/src/pages/ConceptPage.tsx` (after `HomePage`). Each step
 persists to PostgreSQL and is addressable by GUID or numeric `PublicId`:
 
 1. `POST /api/design/concept-image` — Gemini generates an exterior image from a built prompt
@@ -99,7 +99,7 @@ RAG: `RiksdagenLawSourceProvider` ingests SFS law text from riksdagen.se → `La
 `ClaudeBuildingPermitProvider` answers with cited sources. `BuildingPermitSeeder` seeds PBL/BBR
 content on startup when `BuildingPermitChatbot:SeedOnStartup` is true.
 
-### Frontend 3D rendering (`constructai/src/three/`)
+### Frontend 3D rendering (`frontend/src/three/`)
 
 `SceneBuilder.build(spec)` deterministically turns a `HouseGeometry3D` spec into a
 `THREE.Group` — **no LLM-generated render code ever runs client-side**; same spec → identical
