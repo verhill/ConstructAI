@@ -1,6 +1,0 @@
-@ConstructAI.Api_HostAddress = http://localhost:5162
-
-GET {{ConstructAI.Api_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

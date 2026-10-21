@@ -1,4 +1,4 @@
-// constructai/src/three/factories/FloorFactory.ts
+// frontend/src/three/factories/FloorFactory.ts
 //
 // Bygger bjälklag (golv) som syns genom fönsterhålen:
 //   - Bottenplåt          (y = 0.02, precis ovanför fundamentet)

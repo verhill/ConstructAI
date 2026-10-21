@@ -1,4 +1,4 @@
-// constructai/src/three/textures/TextureLoader.ts
+// frontend/src/three/textures/TextureLoader.ts
 //
 // Manifest-baserad texture-cache med graceful fallback.
 // Materialfabrikerna anropar tryLoad() — om path inte är registrerad

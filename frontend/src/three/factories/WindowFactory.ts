@@ -1,16 +1,15 @@
-// constructai/src/three/factories/WindowFactory.ts
+// frontend/src/three/factories/WindowFactory.ts
 //
 // Window assembly with real CSG holes in the wall geometry.
 // buildCutters() returns BoxGeometry meshes positioned in world space —
 // VolumeFactory subtracts these from the wall mesh before adding it to the scene.
-// buildWindowAssembly() places glass, interior panel, casing, and mullions on
+// buildWindowAssembly() places glass, interior panel, and casing on
 // the outer face of the wall; no depth-buffer tricks needed.
 //
 // ── Z convention (group-local, z=0 = wall outer face, z>0 = toward camera) ──
 //   z = INTERIOR_Z  (0.002)  dark emissive panel
 //   z = GLASS_Z     (0.010)  glass pane
 //   z = 0 → +CASING_DEPTH   4 casing rails (outward, frame the opening)
-//   z = MULLION_Z   (0.015)  mullions
 
 import * as THREE from "three";
 import { type WindowStyleKey } from "../MaterialLibrary";
@@ -22,9 +21,7 @@ type Side = "front" | "back" | "left" | "right";
 // ── Dimensions ────────────────────────────────────────────────────────────────
 
 const GLASS_Z       = 0.001;
-const MULLION_Z     = 0.006;
 const CASING_DEPTH      = 0.07;
-const CASING_Z          = CASING_DEPTH / 2;
 const CASING_THICK      = 0.14;
 const CASING_THICK_TOP  = 0.18;
 
@@ -221,42 +218,15 @@ function getCasingMaterial(): THREE.MeshStandardMaterial {
   return cachedCasingMaterial;
 }
 
-// ── addMullions ───────────────────────────────────────────────────────────────
-function addMullions(
-  group: THREE.Group,
-  width: number,
-  height: number,
-  z: number,
-  frameMat: THREE.Material,
-): void {
-  const t = 0.020;
-  const d = 0.020;
-
-  const hBar = new THREE.Mesh(new THREE.BoxGeometry(width - 0.08, t, d), frameMat);
-  hBar.position.set(0, 0, z);
-  hBar.castShadow    = false;
-  hBar.receiveShadow = false;
-  group.add(hBar);
-
-  if (width > 1.0) {
-    const vBar = new THREE.Mesh(new THREE.BoxGeometry(t, height - 0.08, d), frameMat);
-    vBar.position.set(0, 0, z);
-    vBar.castShadow    = false;
-    vBar.receiveShadow = false;
-    group.add(vBar);
-  }
-}
-
 // ── buildWindowAssembly ───────────────────────────────────────────────────────
 /**
  * Places window components on the outer wall face.
  * The wall already has a real hole cut by VolumeFactory — no depth tricks needed.
  *
  * Reveal depth comes from CSG hole inner faces (DoubleSide wall material).
- * Assembly contains only glass and mullions — no casing geometry.
+ * Assembly contains only the glass pane — no casing geometry or mullions.
  *
  * z = GLASS_Z   (0.001)  glass pane, flush with wall outer face
- * z = MULLION_Z (0.006)  mullions, just in front of glass
  */
 function buildWindowAssembly(
   spanW: number,
@@ -571,8 +541,8 @@ export class WindowFactory {
         const adj    = styleAdjustments(style, placed.spanW, placed.winH);
 
         let geom: THREE.BoxGeometry;
-        let cx: number, cy: number, cz: number;
-        cy = placed.py;
+        let cx: number, cz: number;
+        const cy = placed.py;
 
         switch (side) {
           case "front":

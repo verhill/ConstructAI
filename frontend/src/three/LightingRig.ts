@@ -1,4 +1,4 @@
-// constructai/src/three/LightingRig.ts
+// frontend/src/three/LightingRig.ts
 //
 // Belysning + tonemapping. HDRI-laddning är BORTLYFT — den hanteras av drei
 // `<Environment>` / `<Sky>` i House3DViewer.tsx för säker suspense-baserad

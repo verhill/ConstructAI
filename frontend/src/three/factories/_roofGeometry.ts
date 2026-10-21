@@ -1,4 +1,4 @@
-// constructai/src/three/factories/_roofGeometry.ts
+// frontend/src/three/factories/_roofGeometry.ts
 //
 // Rena geometri-builders för tak. Inga material, ingen R3F.
 

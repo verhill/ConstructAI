@@ -1,4 +1,4 @@
-// constructai/src/three/SpecResolver.ts
+// frontend/src/three/SpecResolver.ts
 //
 // Översätter mellan utvidgad HouseSpec (material-enums) och materialinstanser.
 // När enum-fältet saknas fall back till hex-färg + sensible default-enum.

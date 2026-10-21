@@ -1,4 +1,4 @@
-// constructai/src/components/home/HeroHouse.tsx
+// frontend/src/features/home/HeroHouse.tsx
 //
 // Startsidans hjälte: en levande, långsamt roterande 3D-modell renderad av
 // projektets egen deterministiska SceneBuilder. Inga delade komponenter ändras

@@ -1,4 +1,4 @@
-// constructai/src/three/EnvironmentFactory.ts
+// frontend/src/three/EnvironmentFactory.ts
 //
 // Bygger mark, grusgång, bakgrundsdome och (optionalt) vegetation.
 // Returneras som en Group som SceneBuilder hängar in i scenen.

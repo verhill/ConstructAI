@@ -1,4 +1,4 @@
-// constructai/src/three/factories/DoorFactory.ts
+// frontend/src/three/factories/DoorFactory.ts
 //
 // Ytterdörr med karm, panel, handtag och valfri skärmtak (canopy).
 

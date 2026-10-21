@@ -1,4 +1,4 @@
-// constructai/src/three/factories/VolumeFactory.ts
+// frontend/src/three/factories/VolumeFactory.ts
 //
 // Bygger husvolymer (väggar + tak) från HouseGeometry3D-spec.
 // Återanvänder dekompositionen från decomposeToRectVolumes och de
@@ -377,7 +377,7 @@ export class VolumeFactory {
   private static applyWindowCuts(
     wall: THREE.Mesh,
     cutters: THREE.Mesh[],
-    mat: THREE.Material,
+    _mat: THREE.Material,
   ): THREE.Mesh {
     const wallBox = new THREE.Box3().setFromObject(wall);
     wallBox.expandByScalar(0.1);

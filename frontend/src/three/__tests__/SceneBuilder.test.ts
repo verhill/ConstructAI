@@ -1,4 +1,4 @@
-// constructai/src/three/__tests__/SceneBuilder.test.ts
+// frontend/src/three/__tests__/SceneBuilder.test.ts
 //
 // Smoke-tester. Verifierar att SceneBuilder.build() inte kraschar för olika
 // HouseSpec-varianter och att alla material-enums kan instansieras.

@@ -1,4 +1,4 @@
-// constructai/src/three/MaterialMapper.ts
+// frontend/src/three/MaterialMapper.ts
 //
 // Mappar råa material-strängar från backend (GeneratedPrompt.Facade.PrimaryMaterial,
 // Materials3D.facadeMaterial, roof.material) → validerade MaterialLibrary-keys.

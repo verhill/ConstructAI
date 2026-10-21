@@ -1,4 +1,4 @@
-// constructai/src/three/factories/VegetationFactory.ts
+// frontend/src/three/factories/VegetationFactory.ts
 //
 // Instanced björkar. Variation per instans för att undvika "lollipop"-känsla:
 //   - Höjd-skala ±20% (seeded random från instans-index)

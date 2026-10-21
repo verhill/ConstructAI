@@ -1,4 +1,4 @@
-// constructai/src/components/model3d/House3DViewer.tsx
+// frontend/src/features/design/model3d/House3DViewer.tsx
 //
 // R3F-shell runt SceneBuilder. All renderingslogik (geometri, material,
 // belysning, omgivning) är deterministisk och bor i src/three/.

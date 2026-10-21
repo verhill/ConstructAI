@@ -1,4 +1,4 @@
-// constructai/src/three/MaterialLibrary.ts
+// frontend/src/three/MaterialLibrary.ts
 //
 // PBR-materialfabrik. Varje metod returnerar en NY instans så vi kan tinta
 // individuellt per byggnad. När TextureLoader får registrerade texturer

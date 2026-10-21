@@ -1,4 +1,4 @@
-// constructai/src/three/factories/RoofDetailFactory.ts
+// frontend/src/three/factories/RoofDetailFactory.ts
 //
 // Detaljer på taket: stuprör/takrännor, skorsten, nockbeslag.
 // Rännorna följer husets footprint längs takfoten.

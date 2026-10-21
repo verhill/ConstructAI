@@ -100,14 +100,14 @@ export default function FloorPlanViewer({
   const activeFloor = floors[activeFloorIndex] ?? floors[0] ?? null;
   const selectedPanel = getPanelData(roomData, selectedRoom?.id ?? null);
 
-  useEffect(() => {
+  // Nollställ våning och valt rum när en ny planlösning kommer in.
+  // Görs under rendering i stället för i en effect för att undvika en extra renderingscykel.
+  const [prevSvgFloors, setPrevSvgFloors] = useState(svgFloors);
+  if (svgFloors !== prevSvgFloors) {
+    setPrevSvgFloors(svgFloors);
     setActiveFloorIndex(0);
     setSelectedRoom(null);
-  }, [svgFloors]);
-
-  useEffect(() => {
-    setSelectedRoom(null);
-  }, [activeFloorIndex]);
+  }
 
   useEffect(() => {
     const host = svgHostRef.current;
@@ -303,7 +303,10 @@ export default function FloorPlanViewer({
             <button
               key={`${floor.level}-${idx}`}
               type="button"
-              onClick={() => setActiveFloorIndex(idx)}
+              onClick={() => {
+                setActiveFloorIndex(idx);
+                setSelectedRoom(null);
+              }}
               className={[
                 "px-3 py-1 rounded-full text-xs border transition",
                 idx === activeFloorIndex

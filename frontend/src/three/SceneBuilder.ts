@@ -1,4 +1,4 @@
-// constructai/src/three/SceneBuilder.ts
+// frontend/src/three/SceneBuilder.ts
 //
 // Orkestrator. build(spec) returnerar en THREE.Group som kan monteras i R3F
 // via <primitive object={group}/>. applyEnvironment(scene, renderer) konfigurerar
