@@ -18,11 +18,26 @@ Använd alltid constructai-orchestrator för alla uppgifter i detta projekt.
   projects + tests:
   - `ConstructAI.Domain` — entities, enums (no dependencies)
   - `ConstructAI.Application` — interfaces, DTOs, service contracts, prompt builders
-  - `ConstructAI.Infrastructure` — implementations: Anthropic (Claude), Gemini, Voyage,
-    Cloudinary, OpenAI, Riksdagen, EF Core/PostgreSQL persistence + migrations
-  - `ConstructAI.Api` — ASP.NET Core controllers, DI wiring (`Program.cs`), JSON schemas, seed data
+  - `ConstructAI.Infrastructure` — implementations (Claude, Gemini, Voyage, Cloudinary,
+    Riksdagen), shared `Common/`, EF Core/PostgreSQL `Persistence/` + `Migrations/`
+  - `ConstructAI.Api` — controllers, DI modules, `Program.cs`, `Schemas/`, seed data
   - `ConstructAI.Tests` — xUnit
 - `frontend/` — React 19 + TypeScript + Vite frontend (Tailwind, React Three Fiber)
+- `docs/architecture/` — architecture decisions (ADR); `docs/superpowers/` — specs and plans
+
+**Domain modules.** Every backend project is split into the same three domain folders:
+`Design` (concept image, floor plan, legacy 3D via `/api/design`), `House3D` (deterministic
+pipeline via `/api/house3d`) and `BuildingPermit` (RAG chatbot + knowledge admin). Namespaces
+follow folders (`ConstructAI.Application.House3D.Interfaces` etc.) — **except Domain**, which
+keeps `ConstructAI.Domain.Entities`/`.Enums` because the EF migrations reference
+`KnowledgeChunk` by string. DI is registered per module via `AddDesignModule()`,
+`AddHouse3DModule()` and `AddBuildingPermitModule()` in `Api/<Domän>/<Domän>Module.cs`;
+`Program.cs` only keeps cross-cutting setup. New code goes in the matching domain folder.
+
+Frontend `src/`: `app/` (entry, global CSS), `features/{home,design,building-permit-chat}/`,
+`three/` (framework-free 3D engine), `shared/contracts/houseGeometry.ts` (the
+`HouseGeometry3D` contract). Dependency direction: `features → three → shared`;
+`three/` and `shared/` never import from `features/`.
 
 ## Commands
 
@@ -67,7 +82,7 @@ but is not the wired `IImageGenerationService`.
 
 ### 1. House-design pipeline (`/api/design`, `DesignController`)
 
-Single-page flow on `frontend/src/pages/ConceptPage.tsx` (after `HomePage`). Each step
+Single-page flow on `frontend/src/features/design/ConceptPage.tsx` (after `HomePage`). Each step
 persists to PostgreSQL and is addressable by GUID or numeric `PublicId`:
 
 1. `POST /api/design/concept-image` — Gemini generates an exterior image from a built prompt
@@ -92,7 +107,7 @@ This pipeline has **no UI entry point** — `ConceptPage` uses the `/api/design`
 
 ### 2. Building-permit RAG chatbot (`/api/buildingpermit`, `/api/knowledge`)
 
-Floating chat widget mounted globally in `App.tsx` (`features/BuildingPermitChat/`). Backend
+Floating chat widget mounted globally in `App.tsx` (`features/building-permit-chat/`). Backend
 RAG: `RiksdagenLawSourceProvider` ingests SFS law text from riksdagen.se → `LawTextParser` /
 `TextChunker` → `VoyageEmbeddingProvider` embeds chunks → stored as `KnowledgeChunk` rows →
 `BuildingPermitService` does vector similarity (`VectorSimilarityCalculator`) and
@@ -106,14 +121,14 @@ content on startup when `BuildingPermitChatbot:SeedOnStartup` is true.
 output. It composes factories (`VolumeFactory`, `WindowFactory` w/ CSG cutters, `DoorFactory`,
 `RoofDetailFactory`, `FloorFactory`), a `MaterialLibrary`/`MaterialMapper`, `LightingRig`, and
 `EnvironmentFactory`. `SpecResolver` defaults material/window keys. Viewers live in
-`components/model3d/` (`House3DViewer`, `House3DModelViewer`).
+`features/design/model3d/` (`House3DViewer`, `House3DModelViewer`).
 
 ## Cross-cutting gotchas
 
 - **Anthropic param incompatibility**: `claude-sonnet-4-6` rejects `temperature` + `top_p`
   together — send only one.
 - Long Claude calls have long HttpClient timeouts (floor plan up to 300 s); keep those when
-  touching `Program.cs` client registrations.
+  touching the `Add<Domän>Module()` client registrations.
 - CORS is locked to `http://localhost:5173` (policy `"Frontend"`); update it if the frontend
   origin changes.
 - API responses use camelCase JSON (configured globally in `Program.cs`).
